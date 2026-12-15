@@ -73,7 +73,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
   <div class="ctl">
     <div class="row" id="tf"></div>
     <div class="row" id="mode"><button data-m="c">Свещи</button><button data-m="l">Линия</button><button data-s="50" class="ma">SMA 50</button><button data-s="200" class="ma">SMA 200</button><button data-t="td">TD Seq</button><button data-t="tdst" class="tdst">TDST</button></div>
-    <span class="sp"></span><span id="more"></span><span id="live"></span>
+    <span class="sp"></span><span id="more"></span><span id="live"></span><button id="auto" aria-pressed="true" title="Автоматичен вертикален мащаб">Авто мащаб</button>
   </div>
   <div id="leg">&nbsp;</div>
 </div>
@@ -295,6 +295,21 @@ async function loadOlder(){
 }
 chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(r&&r.from<30)loadOlder()});
 
+/* ---------- vertical panning ----------
+   With auto scale on, the chart can only move sideways. Dragging mostly up or down turns auto scale off,
+   so the chart then moves freely in every direction; "Авто мащаб" turns it back on. */
+let autoS=true,p0=null;
+function setAuto(v){autoS=v;chart.priceScale('right').applyOptions({autoScale:v});$('auto').setAttribute('aria-pressed',v)}
+$('auto').onclick=()=>setAuto(!autoS);
+const chEl=$('chart');
+chEl.addEventListener('pointerdown',e=>{p0=[e.clientX,e.clientY]},true);
+chEl.addEventListener('pointermove',e=>{
+  if(!p0||!autoS)return;const dx=e.clientX-p0[0],dy=e.clientY-p0[1];
+  if(Math.abs(dy)>8&&Math.abs(dy)>Math.abs(dx))setAuto(false)},true);
+// Dragging or double-clicking the price axis changes auto scale inside the chart: keep the button in step.
+const syncAuto=()=>{p0=null;const v=chart.priceScale('right').options().autoScale;if(v!==autoS){autoS=v;$('auto').setAttribute('aria-pressed',v)}};
+addEventListener('pointerup',syncAuto);addEventListener('pointercancel',syncAuto);chEl.addEventListener('dblclick',()=>setTimeout(syncAuto,0));
+
 /* ---------- drawing ---------- */
 function clearChart(){candle.setMarkers([]);area.setMarkers([]);tdR.setData([]);tdSu.setData([]);for(const n of MA)maS[n].setData([]);candle.setData([]);area.setData([]);vol.setData([]);cur=null;legend(null);
   $('last').textContent='—';$('chg').innerHTML='&nbsp;';$('stats').innerHTML=''}
@@ -307,7 +322,7 @@ function draw(rows,src,fit){
   vol.setData(rows.map(r=>({time:r.time,value:r.v,color:vcol(r)})));
   const ma={};for(const n of MA){const d=smaData(rows,n);maS[n].setData(d);ma[n]=new Map(d.map(x=>[x.time,x.value]))}
   cur={rows,src,ma,byT:new Map(rows.map(r=>[r.time,r]))};applyTd();
-  if(fit)chart.timeScale().fitContent();
+  if(fit){setAuto(true);chart.timeScale().fitContent()}
   $('msg').textContent='';head();
 }
 function head(){
