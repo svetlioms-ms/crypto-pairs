@@ -43,12 +43,17 @@ h1 small{display:block;font-size:13px;font-weight:400;color:var(--mut);margin-to
 .ctl .sp{flex:1}
 #leg{color:var(--mut);font-size:13px;font-variant-numeric:tabular-nums;padding:6px 0}
 #chart{flex:1;min-height:320px;position:relative;border-top:1px solid var(--panel);border-bottom:1px solid var(--panel)}
-#pick{display:none}
-/* Phone: the chart fills the screen under one compact bar; pair search, saved pairs and markets open with "Смени". */
+#pick,#quick{display:none}
+/* Phone: the chart fills the screen under one compact bar and one row of saved pairs and markets (one tap
+   switches). "Търси" opens the pair search and the saved pairs with their remove buttons. */
 @media(max-width:700px){
   .wrap{padding:0 10px}
   body:not(.pk) #f,body:not(.pk) #favs,body:not(.pk) #mkts{display:none}
   #pick{display:inline-flex;align-items:center;min-height:40px;margin-right:auto}
+  body:not(.pk) #quick{display:flex;gap:6px;padding:2px 0 6px}
+  #quick button{min-height:36px;padding:0 12px;font-size:14px;font-weight:500}
+  #quick button[aria-current=true]{background:var(--line);color:var(--on);border-color:var(--line)}
+  #quick .sep{flex:none;width:1px;background:var(--panel);margin:4px 2px}
   .head{flex-wrap:nowrap;align-items:center;gap:10px;padding:6px 0}
   h1{font-size:22px;white-space:nowrap}h1 small{display:none}
   .price{font-size:20px}.chg{font-size:12px}
@@ -67,7 +72,8 @@ h1 small{display:block;font-size:13px;font-weight:400;color:var(--mut);margin-to
 .ma::before{content:"";display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:4px;background:#e3120b}
 .ma[data-s="200"]::before{background:#2563eb}
 .tdst::before{content:"";display:inline-block;width:14px;margin-right:6px;vertical-align:4px;border-top:2px dashed #d0312d;box-shadow:0 4px 0 -2px #1a8f5a}
-[data-t][aria-pressed=true],.ma[aria-pressed=true]{background:var(--panel);color:var(--ink);border-color:var(--mut)}
+.rsi::before{content:"";display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:4px;background:#7c3aed}
+[data-r][aria-pressed=true],[data-t][aria-pressed=true],.ma[aria-pressed=true]{background:var(--panel);color:var(--ink);border-color:var(--mut)}
 #live,#more{font-size:13px;color:var(--mut)}
 #live.on::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--up);margin-right:6px;vertical-align:1px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;padding:10px 0}
@@ -90,14 +96,15 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
   </form>
   <div class="row" id="favs" aria-label="Запазени двойки"></div>
   <div class="row" id="mkts" aria-label="Акции, индекси, суровини и валути"></div>
+  <div class="row" id="quick" aria-label="Двойки"></div>
   <div class="head">
     <h1 id="ttl">—<small id="sub">&nbsp;</small></h1>
-    <button type="button" id="pick" aria-expanded="false" aria-controls="f favs mkts">Смени ▾</button>
+    <button type="button" id="pick" aria-expanded="false" aria-controls="f favs mkts">Търси</button>
     <div><div class="price" id="last">—</div><div class="chg" id="chg">&nbsp;</div></div>
   </div>
   <div class="ctl">
     <div class="row" id="tf"></div>
-    <div class="row" id="mode"><button data-m="c">Свещи</button><button data-m="l">Линия</button><button data-s="50" class="ma">SMA 50</button><button data-s="200" class="ma">SMA 200</button><button data-t="td">TD Seq</button><button data-t="tdst" class="tdst">TDST</button></div>
+    <div class="row" id="mode"><button data-m="c">Свещи</button><button data-m="l">Линия</button><button data-s="50" class="ma">SMA 50</button><button data-s="200" class="ma">SMA 200</button><button data-t="td">TD Seq</button><button data-t="tdst" class="tdst">TDST</button><button data-r="rsi" class="rsi">RSI</button></div>
     <span class="sp"></span><span id="more"></span><span id="live"></span><button id="auto" aria-pressed="true" title="Автоматичен вертикален мащаб">Авто мащаб</button>
   </div>
   <div id="leg">&nbsp;</div>
@@ -237,13 +244,38 @@ function tdMarks(rows){
   }
   return {m,res,sup};
 }
+/* RSI 14 (Wilder) of the pair's closes, in its own band under the volume, with 70 and 30 marked. */
+let rsiOn=S.get('cp-rsi',true),BOTM=.25;
+const rsiS=chart.addLineSeries({priceScaleId:'rsi',color:'#7c3aed',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,
+  priceFormat:{type:'price',precision:2,minMove:.01},autoscaleInfoProvider:()=>({priceRange:{minValue:0,maxValue:100}})});
+for(const [v,c] of [[70,'rgba(208,49,45,.7)'],[50,'rgba(128,128,128,.35)'],[30,'rgba(26,143,90,.7)']])
+  rsiS.createPriceLine({price:v,color:c,lineWidth:1,lineStyle:2,axisLabelVisible:false});
+function rsiData(rows,n=14){
+  const out=[];if(rows.length<=n)return out;let g=0,l=0;
+  for(let i=1;i<=n;i++){const d=rows[i].close-rows[i-1].close;if(d>0)g+=d;else l-=d}
+  g/=n;l/=n;const val=()=>l===0?100:100-100/(1+g/l);
+  out.push({time:rows[n].time,value:val()});
+  for(let i=n+1;i<rows.length;i++){const d=rows[i].close-rows[i-1].close;
+    g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n;out.push({time:rows[i].time,value:val()})}
+  return out;
+}
+// Price on top, volume under it, RSI at the bottom (or price and volume only when RSI is off).
+function layoutScales(){
+  BOTM=rsiOn?.36:.25;
+  chart.priceScale('right').applyOptions({scaleMargins:{top:.08,bottom:BOTM}});
+  chart.priceScale('vol').applyOptions({scaleMargins:rsiOn?{top:.66,bottom:.24}:{top:.8,bottom:0}});
+  chart.priceScale('rsi').applyOptions({scaleMargins:{top:.79,bottom:.02}});
+  rsiS.applyOptions({visible:rsiOn});
+}
+function applyRsi(){const d=rsiOn&&cur?rsiData(cur.rows):[];rsiS.setData(d);if(cur)cur.rsi=new Map(d.map(x=>[x.time,x.value]))}
+layoutScales();
 function applyTd(){
   const t=(tdOn||tdstOn)&&cur?tdMarks(cur.rows):{m:[],res:[],sup:[]};
   const mk=tdOn?t.m:[];candle.setMarkers(mk);area.setMarkers(mk);
   tdR.setData(tdstOn?t.res:[]);tdSu.setData(tdstOn?t.sup:[]);
 }
 function showMode(){
-  for(const x of $('mode').children)x.setAttribute('aria-pressed',x.dataset.m?x.dataset.m===mode:x.dataset.s?!!maOn[x.dataset.s]:x.dataset.t==='td'?tdOn:tdstOn);
+  for(const x of $('mode').children)x.setAttribute('aria-pressed',x.dataset.m?x.dataset.m===mode:x.dataset.r?rsiOn:x.dataset.s?!!maOn[x.dataset.s]:x.dataset.t==='td'?tdOn:tdstOn);
   applyTd();
   area.applyOptions({visible:mode==='l'});candle.applyOptions({visible:mode==='c'});
   for(const n of MA)maS[n].applyOptions({visible:!!maOn[n]});
@@ -251,6 +283,7 @@ function showMode(){
 const legend=d=>{
   let t=d?`О ${fmt(d.open)}  В ${fmt(d.high)}  Н ${fmt(d.low)}  З ${fmt(d.close)}  · обем $${short(d.v)}`:'\u00a0';
   if(d&&cur)for(const n of MA){const v=maOn[n]&&cur.ma[n].get(d.time);if(v)t+=`  · SMA${n} ${fmt(v)}`}
+  if(d&&cur&&rsiOn&&cur.rsi){const v=cur.rsi.get(d.time);if(v!=null)t+=`  · RSI ${v.toFixed(1)}`}
   $('leg').textContent=t};
 chart.subscribeCrosshairMove(p=>{if(cur)legend(p.time!=null&&cur.byT.get(p.time)||cur.rows.at(-1))});
 
@@ -286,8 +319,9 @@ async function fetchHL(c,t,end,n=1000){
   const it=t==='1w'?'1d':t,e=end?end*1000-1:Date.now(),st=Math.max(0,e-HMS[it]*(t==='1w'?n*7:n));
   const r=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({type:'candleSnapshot',req:{coin:'xyz:'+c,interval:it,startTime:st,endTime:e}})});
-  const a=r.ok?await r.json():null;
-  if(!Array.isArray(a))throw new Error(c+' липсва в Hyperliquid');
+  if(!r.ok)throw new Error(r.status===429?'Hyperliquid е натоварен за момент':'Няма връзка с Hyperliquid');
+  const a=await r.json();
+  if(!Array.isArray(a)||(!a.length&&!end))throw new Error(c+' липсва в Hyperliquid');
   let rows=a.map(k=>{let o=+k.o,h=+k.h,l=+k.l,cl=+k.c;const v=+k.v*cl;
     if(INV.has(c))[o,h,l,cl]=[1/o,1/l,1/h,1/cl];
     return {t:k.t/1000,o,h,l,c:cl,v}});
@@ -378,7 +412,7 @@ chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(r&&r.from<30)loadOld
    - drag mostly up or down on the chart: move it up or down
    - "Авто мащаб": back to auto */
 let manual=null,drag=null;
-const TOPM=.08,BOTM=.25,mainS=()=>[candle,area,maS[50],maS[200],tdR,tdSu];
+const TOPM=.08,mainS=()=>[candle,area,maS[50],maS[200],tdR,tdSu];
 chart.applyOptions({handleScale:{axisPressedMouseMove:{time:true,price:false},axisDoubleClickReset:{time:true,price:false}}});
 function applyRange(){
   const f=manual?()=>({priceRange:{minValue:manual.min,maxValue:manual.max}}):o=>o();
@@ -421,7 +455,7 @@ const endDrag=()=>{drag=null};addEventListener('pointerup',endDrag);addEventList
 chEl.addEventListener('dblclick',e=>{if(onAxis(e))setAuto(true)});
 
 /* ---------- drawing ---------- */
-function clearChart(){candle.setMarkers([]);area.setMarkers([]);tdR.setData([]);tdSu.setData([]);for(const n of MA)maS[n].setData([]);candle.setData([]);area.setData([]);vol.setData([]);cur=null;legend(null);
+function clearChart(){rsiS.setData([]);candle.setMarkers([]);area.setMarkers([]);tdR.setData([]);tdSu.setData([]);for(const n of MA)maS[n].setData([]);candle.setData([]);area.setData([]);vol.setData([]);cur=null;legend(null);
   $('last').textContent='—';$('chg').innerHTML='&nbsp;';$('stats').innerHTML=''}
 function draw(rows,src,fit){
   if(!rows.length)throw new Error('Няма общи данни за двете монети в този период');
@@ -431,7 +465,7 @@ function draw(rows,src,fit){
   area.setData(rows.map(r=>({time:r.time,value:r.close})));
   vol.setData(rows.map(r=>({time:r.time,value:r.v,color:vcol(r)})));
   const ma={};for(const n of MA){const d=smaData(rows,n);maS[n].setData(d);ma[n]=new Map(d.map(x=>[x.time,x.value]))}
-  cur={rows,src,ma,byT:new Map(rows.map(r=>[r.time,r]))};applyTd();
+  cur={rows,src,ma,byT:new Map(rows.map(r=>[r.time,r]))};applyTd();applyRsi();
   if(fit){setAuto(true);chart.timeScale().fitContent()}
   $('msg').textContent='';head();
 }
@@ -480,7 +514,7 @@ function tick(){
       cur.byT.set(r.time,r);
       for(const n of MA){const v=smaLast(cur.rows,n);if(v){maS[n].update(v);cur.ma[n].set(v.time,v.value)}}
     }
-    applyTd();
+    applyTd();applyRsi();
     head();
   },250);
 }
@@ -531,8 +565,8 @@ async function load(fit){
   }catch(e){
     if(my!==req)return;
     if(shown)$('src').textContent='Показвам запазени данни. '+e.message;
-    else{clearChart();$('msg').textContent=e.message+'. Ще опитам пак след 30 сек.'}
-    setLive(false,'');timer=setTimeout(()=>load(false),30000);
+    else{clearChart();$('msg').textContent=e.message+'. Опитвам пак след 10 сек.'}
+    setLive(false,'');timer=setTimeout(()=>load(false),10000);
   }
 }
 // Fetch the saved pairs' coins in the background so switching to them is instant.
@@ -553,6 +587,7 @@ function drawFavs(){
   $('favs').innerHTML=favs.map(p=>`<span class="chip" aria-current="${!!pair&&id(p)===id(pair)}"><button data-o="${id(p)}">${p.join('/')}</button><button data-x="${id(p)}" aria-label="Премахни ${p.join('/')}">×</button></span>`).join('');
   $('star').textContent=pair&&isFav(pair)?'★ Запазена':'☆ Запази';
   const a=$('favs').querySelector('[aria-current=true]');if(a)a.scrollIntoView({block:'nearest',inline:'nearest'});
+  drawMkts();
 }
 /* Phone layout: legend over the chart, chart as tall as the screen allows. */
 const mq=matchMedia('(max-width:700px)'),legEl=$('leg'),legHome=legEl.parentNode;
@@ -565,14 +600,21 @@ function layout(){
 }
 function togglePick(v){
   const on=document.body.classList.toggle('pk',v);
-  $('pick').setAttribute('aria-expanded',on);$('pick').textContent=on?'Затвори ▴':'Смени ▾';layout();
+  $('pick').setAttribute('aria-expanded',on);$('pick').textContent=on?'Затвори':'Търси';layout();
+  if(on&&mq.matches)setTimeout(()=>$('b').focus(),50);
   if(on&&mq.matches)scrollTo(0,0);
 }
 $('pick').onclick=()=>togglePick();
 addEventListener('resize',layout);mq.addEventListener('change',layout);
 function drawMkts(){
-  $('mkts').innerHTML=MKTS.map(([l,p2])=>`<button data-o="${id(p2)}" aria-current="${!!pair&&id(p2)===id(pair)}">${l}</button>`).join('');
+  const cu=p2=>!!pair&&id(p2)===id(pair);
+  $('mkts').innerHTML=MKTS.map(([l,p2])=>`<button data-o="${id(p2)}" aria-current="${cu(p2)}">${l}</button>`).join('');
+  // Phone row: saved pairs, then markets.
+  $('quick').innerHTML=favs.map(p2=>`<button data-o="${id(p2)}" aria-current="${cu(p2)}">${p2.join('/')}</button>`).join('')
+    +'<span class="sep"></span>'+MKTS.filter(([,p2])=>!isFav(p2)).map(([l,p2])=>`<button data-o="${id(p2)}" aria-current="${cu(p2)}">${l}</button>`).join('');
+  const a=$('quick').querySelector('[aria-current=true]');if(a&&mq.matches)a.scrollIntoView({block:'nearest',inline:'center'});
 }
+$('quick').onclick=e=>{const b=e.target.closest('button');if(b)open(b.dataset.o.split('-'))};
 $('mkts').onclick=e=>{const b=e.target.closest('button');if(b)open(b.dataset.o.split('-'))};
 function parse(s){
   s=(s||'').toUpperCase().replace(/[^A-Z0-9]+/g,'-').replace(/^-|-$/g,'');
@@ -592,7 +634,7 @@ function open(p,fromHash){
   $('ttl').firstChild.textContent=B+' / '+Q;
   if(document.body.classList.contains('pk'))togglePick(false);
   $('sub').textContent=STABLE.has(Q)?`${nm(B)} в долари`:STABLE.has(B)?`Колко ${nm(Q)} за 1 долар`:`Колко ${nm(Q)} струва 1 ${nm(B)}`;
-  drawFavs();drawMkts();load(true);
+  drawFavs();load(true);
 }
 $('f').onsubmit=e=>{e.preventDefault();
   const b=$('b').value.trim().toUpperCase(),q=$('q').value.trim().toUpperCase();
@@ -609,7 +651,8 @@ $('tf').innerHTML=TF.map(([k,l])=>`<button data-k="${k}">${l}</button>`).join(''
 const markTf=()=>{for(const x of $('tf').children)x.setAttribute('aria-pressed',x.dataset.k===tf)};
 $('tf').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.k===tf)return;tf=b.dataset.k;S.set('cp-tf',tf);markTf();load(true)};
 $('mode').onclick=e=>{const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.t==='td'){tdOn=!tdOn;S.set('cp-td',tdOn)}
+  if(b.dataset.r){rsiOn=!rsiOn;S.set('cp-rsi',rsiOn);layoutScales();applyRsi()}
+  else if(b.dataset.t==='td'){tdOn=!tdOn;S.set('cp-td',tdOn)}
   else if(b.dataset.t){tdstOn=!tdstOn;S.set('cp-tdst',tdstOn)}
   else if(b.dataset.s){maOn[b.dataset.s]=!maOn[b.dataset.s];S.set('cp-ma',maOn)}else{mode=b.dataset.m;S.set('cp-mode',mode)}
   showMode();if(cur)legend(cur.rows.at(-1))};
