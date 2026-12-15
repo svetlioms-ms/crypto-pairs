@@ -28,6 +28,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 .chip{display:inline-flex;border:1px solid var(--panel);border-radius:8px;overflow:hidden}
 .chip button{border:0;border-radius:0}
 .chip button+button{padding:0 12px;color:var(--mut);border-left:1px solid var(--panel)}
+#mkts button{font-weight:500;min-height:36px;padding:0 12px;color:var(--mut)}
+#mkts button[aria-current=true]{color:var(--ink);border-color:var(--line)}
 .chip[aria-current=true]{border-color:var(--line)}
 .chip[aria-current=true] button:first-child{background:var(--line);color:#fff}
 .head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:6px 20px;padding:4px 0 8px}
@@ -66,6 +68,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
     <datalist id="coins"></datalist>
   </form>
   <div class="row" id="favs" aria-label="Запазени двойки"></div>
+  <div class="row" id="mkts" aria-label="Акции, индекси, суровини и валути"></div>
   <div class="head">
     <h1 id="ttl">—<small id="sub">&nbsp;</small></h1>
     <div><div class="price" id="last">—</div><div class="chg" id="chg">&nbsp;</div></div>
@@ -104,6 +107,17 @@ let favs=S.get('cp-favs',DEF).filter(p=>Array.isArray(p)&&p.length===2&&p.every(
 let tf=S.get('cp-tf','1d');if(!TF.some(x=>x[0]===tf))tf='1d';
 let mode=S.get('cp-mode','c');
 const srcOf=S.get('cp-src',{}); // coin -> 'c' when it is not on Binance
+/* Stocks, indices, commodities and currencies come from Hyperliquid's "xyz" market: perpetual futures
+   that follow the real price and trade around the clock. Symbols also listed on Binance stay crypto. */
+const DEF_HL=['GOLD','SILVER','CL','BRENTOIL','NATGAS','COPPER','PLATINUM','PALLADIUM','SP500','XYZ100','JP225','KR200','NIFTY','EUR','GBP','JPY','AAPL','NVDA','TSLA','MSFT','GOOGL','AMZN','META','AMD','NFLX','COIN','MSTR','PLTR','HOOD','INTC','ORCL','TSM','AVGO','BABA'];
+let HL=new Set((S.get('cp-hl',null)||{l:DEF_HL}).l);
+const NAMES={GOLD:'Злато',SILVER:'Сребро',CL:'Петрол WTI',BRENTOIL:'Петрол Brent',NATGAS:'Природен газ',COPPER:'Мед',PLATINUM:'Платина',PALLADIUM:'Паладий',
+  SP500:'S&P 500',XYZ100:'Nasdaq 100',JP225:'Nikkei 225',KR200:'KOSPI 200',NIFTY:'Nifty 50',EUR:'Евро',GBP:'Британска лира',JPY:'Японска йена',
+  AAPL:'Apple',NVDA:'Nvidia',TSLA:'Tesla',MSFT:'Microsoft',GOOGL:'Alphabet',AMZN:'Amazon',META:'Meta',AMD:'AMD',NFLX:'Netflix',COIN:'Coinbase',MSTR:'Strategy',PLTR:'Palantir'};
+// Quoted as units per US dollar (USD/JPY): turned into dollars per unit like everything else.
+const INV=new Set(['JPY']);
+const MKTS=[['Злато',['GOLD','USD']],['Сребро',['SILVER','USD']],['Петрол',['CL','USD']],['S&P 500',['SP500','USD']],['Nasdaq 100',['XYZ100','USD']],['Nikkei 225',['JP225','USD']],
+  ['EUR/USD',['EUR','USD']],['GBP/USD',['GBP','USD']],['USD/JPY',['USD','JPY']],['Apple',['AAPL','USD']],['Nvidia',['NVDA','USD']],['Tesla',['TSLA','USD']],['Злато/BTC',['GOLD','BTC']]];
 let pair=null,cur=null,dec=4,req=0,timer=null,ws=null;
 const mem=new Map();
 
@@ -229,27 +243,52 @@ async function fetchCb(c,t,end){
   if(!r.ok)throw new Error(c+' липсва в Coinbase');
   return (await r.json()).map(k=>({t:k[0],l:+k[1],h:+k[2],o:+k[3],c:+k[4],v:k[5]*k[4]})).sort((a,b)=>a.t-b.t);
 }
+const HMS={'15m':9e5,'1h':36e5,'4h':144e5,'1d':864e5,'1w':6048e5};
+async function fetchHL(c,t,end,n=1000){
+  // Hyperliquid weeks start on Thursday; build Monday weeks from days so they line up with Binance.
+  const it=t==='1w'?'1d':t,e=end?end*1000-1:Date.now(),st=Math.max(0,e-HMS[it]*(t==='1w'?n*7:n));
+  const r=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({type:'candleSnapshot',req:{coin:'xyz:'+c,interval:it,startTime:st,endTime:e}})});
+  const a=r.ok?await r.json():null;
+  if(!Array.isArray(a))throw new Error(c+' липсва в Hyperliquid');
+  let rows=a.map(k=>{let o=+k.o,h=+k.h,l=+k.l,cl=+k.c;const v=+k.v*cl;
+    if(INV.has(c))[o,h,l,cl]=[1/o,1/l,1/h,1/cl];
+    return {t:k.t/1000,o,h,l,c:cl,v}});
+  if(t==='1w'){const w=[];
+    for(const d of rows){const ws=d.t-((new Date(d.t*1000).getUTCDay()+6)%7)*86400,L=w.at(-1);
+      if(L&&L.t===ws){L.h=Math.max(L.h,d.h);L.l=Math.min(L.l,d.l);L.c=d.c;L.v+=d.v}else w.push({...d,t:ws})}
+    // A window that starts mid-week would give a short first week: leave it for the next page of history.
+    if(st>0&&w.length>1&&rows.length&&new Date(rows[0].t*1000).getUTCDay()!==1)w.shift();
+    rows=w}
+  return rows;
+}
+const fetchSrc=(src,c,t,end)=>src==='h'?fetchHL(c,t,end):src==='c'?fetchCb(c,t,end):fetchBin(c,t,end);
 async function getCoin(src,c,t){
   if(STABLE.has(c))return null;
-  let rows=src==='b'?await fetchBin(c,t):await fetchCb(c,t);
+  let rows=await fetchSrc(src,c,t);
   const k=key(src,c,t),old=mem.get(k);
   // Keep older history already loaded by scrolling back.
   if(old&&old.length&&rows.length&&old[0].t<rows[0].t)rows=old.filter(r=>r.t<rows[0].t).concat(rows);
   mem.set(k,rows);persist(k,rows);return rows;
 }
-const guess=([B,Q])=>srcOf[B]==='c'||srcOf[Q]==='c'?'c':'b';
+// Source of each coin: 'b' Binance, 'c' Coinbase, 'h' Hyperliquid, null for dollars.
+const isHL=c=>HL.has(c)&&(!coins.has(c)||c in NAMES);
+const nm=c=>NAMES[c]?`${NAMES[c]} (${c})`:c;
+const srcFor=c=>STABLE.has(c)?null:isHL(c)?'h':srcOf[c]==='c'?'c':'b';
+// Coinbase has no 4 h or weekly candles, so a Coinbase coin takes its Binance partner to Coinbase too.
+function pairSrcs(p){const s=p.map(srcFor);return s.includes('c')?s.map(x=>x==='b'?'c':x):s}
 async function fetchPair(p,t){
-  const [B,Q]=p;let err='';
-  if(guess(p)==='b'){
-    const rs=await Promise.allSettled([getCoin('b',B,t),getCoin('b',Q,t)]);
-    if(rs.every(r=>r.status==='fulfilled'))return {src:'b',a:rs[0].value,b:rs[1].value};
-    let bad=false;
-    rs.forEach((r,i)=>{if(r.status==='rejected'){err+=r.reason.message+'. ';if(r.reason.bad){srcOf[p[i]]='c';bad=true}}});
-    if(!bad)throw new Error('Няма връзка с Binance');
-    S.set('cp-src',srcOf);
-  }
-  try{const [a,b]=await Promise.all([getCoin('c',B,t),getCoin('c',Q,t)]);return {src:'c',a,b}}
-  catch(e){throw new Error(err+e.message)}
+  const run=s=>Promise.allSettled(p.map((c,i)=>getCoin(s[i],c,t)));
+  let s=pairSrcs(p),rs=await run(s);
+  const ok=()=>rs.every(r=>r.status==='fulfilled'),errs=()=>rs.filter(r=>r.status==='rejected').map(r=>r.reason.message).join('. ');
+  if(ok())return {src:s,a:rs[0].value,b:rs[1].value};
+  let bad=false;
+  rs.forEach((r,i)=>{if(r.status==='rejected'&&r.reason.bad&&s[i]==='b'){srcOf[p[i]]='c';bad=true}});
+  if(!bad)throw new Error(errs()||'Няма връзка');
+  S.set('cp-src',srcOf);
+  const err=errs();s=pairSrcs(p);rs=await run(s);
+  if(ok())return {src:s,a:rs[0].value,b:rs[1].value};
+  throw new Error(err+'. '+errs());
 }
 const ONE={o:1,h:1,l:1,c:1,v:0};
 function combine(a,b){
@@ -268,21 +307,21 @@ const done=new Set(),MAXC=20000;let busyOld=false;
 async function olderCoin(src,c,t){
   const k=key(src,c,t),rows=mem.get(k);if(!rows||!rows.length||done.has(k))return;
   const first=rows[0].t;
-  const got=(src==='b'?await fetchBin(c,t,first):await fetchCb(c,t,first)).filter(r=>r.t<first);
+  const got=(await fetchSrc(src,c,t,first)).filter(r=>r.t<first);
   if(!got.length){done.add(k);return}
   const now=mem.get(k)||rows;
   mem.set(k,got.filter(r=>r.t<now[0].t).concat(now));
 }
 async function loadOlder(){
   if(busyOld||!cur||!pair)return;
-  const my=req,t=tf,src=cur.src,[B,Q]=pair,coins=pair.filter(c=>!STABLE.has(c));
-  const ended=()=>coins.some(c=>done.has(key(src,c,t)));
+  const my=req,t=tf,src=cur.src,[B,Q]=pair,idx=[0,1].filter(i=>src[i]);
+  const ended=()=>idx.some(i=>done.has(key(src[i],pair[i],t)));
   if(ended()||cur.rows.length>=MAXC)return;
   busyOld=true;$('more').textContent='Зареждам по-стари свещи…';
   try{
-    await Promise.all(coins.map(c=>olderCoin(src,c,t)));
+    await Promise.all(idx.map(i=>olderCoin(src[i],pair[i],t)));
     if(my!==req||t!==tf||!cur)return;
-    const rows=combine(getCached(src,B,t),getCached(src,Q,t));
+    const rows=combine(getCached(src[0],B,t),getCached(src[1],Q,t));
     if(rows.length>cur.rows.length){
       const vr=chart.timeScale().getVisibleRange();
       draw(rows,src,false);if(vr)chart.timeScale().setVisibleRange(vr);
@@ -366,16 +405,24 @@ function head(){
   $('chg').className='chg '+(ch>=0?'up':'down');
   let hi=-Infinity,lo=Infinity;for(const r of rows){if(r.high>hi)hi=r.high;if(r.low<lo)lo=r.low}
   const inv=1/L.close;
-  const st=[['Най-висока',fmt(hi)],['Най-ниска',fmt(lo)],[`1 ${Q} = ${B}`,fmt(inv,decFor(inv))],['Обем (свещ)','$'+short(L.v)]];
-  if(!STABLE.has(B))st.push([B+' цена',usd(L.pa)]);
-  if(!STABLE.has(Q))st.push([Q+' цена',usd(L.pb)]);
+  const st=[['Най-висока',fmt(hi)],['Най-ниска',fmt(lo)]];
+  if(!STABLE.has(B)&&!STABLE.has(Q))st.push([`1 ${Q} = ${B}`,fmt(inv,decFor(inv))]);
+  st.push(['Обем (свещ)','$'+short(L.v)]);
+  if(!STABLE.has(B))st.push([(NAMES[B]||B)+' цена',usd(L.pa)]);
+  if(!STABLE.has(Q))st.push([(NAMES[Q]||Q)+' цена',usd(L.pb)]);
   $('stats').innerHTML=st.map(([l,v])=>`<div><span>${l}</span><b>${v}</b></div>`).join('');
   legend(L);document.title=`${fmt(L.close)} ${B}/${Q}`;
 }
 function srcText(src,stale){
   const [B,Q]=pair,t=TF.find(x=>x[0]===tf);
-  const name=src==='b'?`Binance (${B}USDT, ${Q}USDT)`:`Coinbase (${B}-USD, ${Q}-USD)`+(t[2]!==t[3]?` · Coinbase няма ${t[1]}, показвам свещи по ${t[3]/3600} ч`:'');
-  $('src').textContent=(stale?'Запазени данни, обновявам… · ':'')+`Източник: ${name}. Отваряне и затваряне са ${B}÷${Q}; най-висока и най-ниска са приблизителни (от ${B}В÷${Q}В и ${B}Н÷${Q}Н). Обемът е сборът от търговията в USD на двете монети.`;
+  const one=(c,x)=>x==='b'?`Binance (${c}USDT)`:x==='c'?`Coinbase (${c}-USD)`:x==='h'?`Hyperliquid (${c}, фючърс)`:'';
+  let name=[0,1].map(i=>one(pair[i],src[i])).filter(Boolean).join(', ');
+  if(src.includes('c')&&t[2]!==t[3])name+=` · Coinbase няма ${t[1]}, показвам свещи по ${t[3]/3600} ч`;
+  const two=!STABLE.has(B)&&!STABLE.has(Q);
+  let txt=(stale?'Запазени данни, обновявам… · ':'')+`Източник: ${name}.`;
+  if(src.includes('h'))txt+=' Акциите, индексите, суровините и валутите са безсрочни фючърси в Hyperliquid: следват реалната цена и се търгуват денонощно, затова извън борсовите часове цената идва от самия фючърс.';
+  if(two)txt+=` Отваряне и затваряне са ${B}÷${Q}; най-висока и най-ниска са приблизителни (от ${B}В÷${Q}В и ${B}Н÷${Q}Н). Обемът е сборът от търговията в USD на двете.`;
+  $('src').textContent=txt;
 }
 const setLive=(on,txt)=>{$('live').className=on?'on':'';$('live').textContent=txt||''};
 
@@ -385,7 +432,7 @@ let tq=0;
 function tick(){
   if(tq||!cur)return;
   tq=setTimeout(()=>{tq=0;if(!cur)return;
-    const [B,Q]=pair,a=getCached('b',B,tf),b=getCached('b',Q,tf);
+    const [B,Q]=pair,a=getCached(cur.src[0],B,tf),b=getCached(cur.src[1],Q,tf);
     const last=combine(a&&a.slice(-2),b&&b.slice(-2));if(!last.length)return;
     for(const r of last){
       if(r.time<cur.rows.at(-1).time)continue;
@@ -400,9 +447,21 @@ function tick(){
     head();
   },250);
 }
+// Binance coins stream over a WebSocket; Hyperliquid coins are asked for their latest candles every 10 s.
+async function pollHL(my){
+  const s=cur&&cur.src;if(my!==req||!s)return;
+  try{await Promise.all(pair.map(async(c,i)=>{if(s[i]!=='h')return;
+    const k=key('h',c,tf),rows=mem.get(k);if(!rows)return;
+    for(const r of await fetchHL(c,tf,null,tf==='1w'?2:3)){const L=rows.at(-1);
+      if(L&&L.t===r.t)rows[rows.length-1]=r;else if(!L||r.t>L.t)rows.push(r)}}));
+    if(my===req)tick()}catch(_){}
+  if(my===req)timer=setTimeout(()=>pollHL(my),10000);
+}
 function live(my){
   closeWs();
-  const coins=pair.filter(c=>!STABLE.has(c));
+  const s=cur.src,coins=pair.filter((c,i)=>s[i]==='b');
+  if(s.includes('h'))timer=setTimeout(()=>pollHL(my),10000);
+  if(!coins.length){setLive(true,'На живо');return}
   try{ws=new WebSocket('wss://stream.binance.com:9443/stream?streams='+coins.map(c=>c.toLowerCase()+'usdt@kline_'+tf).join('/'))}
   catch(_){setLive(false,'');timer=setTimeout(()=>load(false),30000);return}
   ws.onopen=()=>setLive(true,'На живо');
@@ -422,7 +481,7 @@ async function load(fit){
   clearTimeout(timer);closeWs();const my=++req;$('more').textContent='';
   const [B,Q]=pair;
   if(B===Q||(STABLE.has(B)&&STABLE.has(Q))){clearChart();$('msg').textContent='Избери две различни монети (поне едната да не е стейбълкойн).';$('src').innerHTML='&nbsp;';return}
-  const g=guess(pair),ca=getCached(g,B,tf),cb=getCached(g,Q,tf);
+  const g=pairSrcs(pair),ca=getCached(g[0],B,tf),cb=getCached(g[1],Q,tf);
   let shown=false;
   if(ca!==undefined&&cb!==undefined){try{draw(combine(ca,cb),g,fit);srcText(g,true);shown=true}catch(_){}}
   if(!shown){clearChart();$('msg').textContent='Зареждане…'}
@@ -430,7 +489,7 @@ async function load(fit){
   try{
     const r=await fetchPair(pair,tf);if(my!==req)return;
     draw(combine(r.a,r.b),r.src,fit&&!shown);srcText(r.src,false);
-    if(r.src==='b')live(my);else{setLive(false,'Обновява се на 30 сек');timer=setTimeout(()=>load(false),30000)}
+    if(!r.src.includes('c'))live(my);else{setLive(false,'Обновява се на 30 сек');timer=setTimeout(()=>load(false),30000)}
     prefetch(my);
   }catch(e){
     if(my!==req)return;
@@ -441,11 +500,11 @@ async function load(fit){
 }
 // Fetch the saved pairs' coins in the background so switching to them is instant.
 async function prefetch(my){
-  const t=tf,todo=[...new Set(favs.flat())].filter(c=>!STABLE.has(c)&&!mem.has(key(srcOf[c]==='c'?'c':'b',c,t)));
+  const t=tf,todo=[...new Set(favs.flat())].filter(c=>!STABLE.has(c)&&!mem.has(key(srcFor(c),c,t)));
   for(const c of todo){
     await new Promise(r=>setTimeout(r,400));
     if(my!==req)return;
-    const s=srcOf[c]==='c'?'c':'b';
+    const s=srcFor(c);
     try{await getCoin(s,c,t)}catch(e){if(e.bad){srcOf[c]='c';S.set('cp-src',srcOf)}}
   }
 }
@@ -458,12 +517,17 @@ function drawFavs(){
   $('star').textContent=pair&&isFav(pair)?'★ Запазена':'☆ Запази';
   const a=$('favs').querySelector('[aria-current=true]');if(a)a.scrollIntoView({block:'nearest',inline:'nearest'});
 }
+function drawMkts(){
+  $('mkts').innerHTML=MKTS.map(([l,p2])=>`<button data-o="${id(p2)}" aria-current="${!!pair&&id(p2)===id(pair)}">${l}</button>`).join('');
+}
+$('mkts').onclick=e=>{const b=e.target.closest('button');if(b)open(b.dataset.o.split('-'))};
 function parse(s){
   s=(s||'').toUpperCase().replace(/[^A-Z0-9]+/g,'-').replace(/^-|-$/g,'');
   const p=s.split('-');
   if(p.length===2&&p.every(c=>OK.test(c)))return p;
   if(p.length===1&&coins.size){ // e.g. "ICPSOL"
-    for(let i=1;i<s.length;i++){const a=s.slice(0,i),b=s.slice(i);if(coins.has(a)&&coins.has(b))return [a,b]}
+    const k=c=>coins.has(c)||HL.has(c)||STABLE.has(c);
+    for(let i=1;i<s.length;i++){const a=s.slice(0,i),b=s.slice(i);if(k(a)&&k(b))return [a,b]}
   }
   return null;
 }
@@ -473,8 +537,8 @@ function open(p,fromHash){
   $('b').value=p[0];$('q').value=p[1];
   const [B,Q]=p;
   $('ttl').firstChild.textContent=B+' / '+Q;
-  $('sub').textContent=`Колко ${Q} струва 1 ${B}`;
-  drawFavs();load(true);
+  $('sub').textContent=STABLE.has(Q)?`${nm(B)} в долари`:STABLE.has(B)?`Колко ${nm(Q)} за 1 долар`:`Колко ${nm(Q)} струва 1 ${nm(B)}`;
+  drawFavs();drawMkts();load(true);
 }
 $('f').onsubmit=e=>{e.preventDefault();
   const b=$('b').value.trim().toUpperCase(),q=$('q').value.trim().toUpperCase();
@@ -502,7 +566,16 @@ addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||!favs.length||!['A
 
 // Coin list for autocomplete (cached for a day).
 let coins=new Set();
-function fillCoins(l){l=l.filter(c=>OK.test(c));coins=new Set([...l,'USDT']);$('coins').innerHTML=[...coins].map(c=>`<option value="${c}">`).join('')}
+function fillList(){$('coins').innerHTML=[...[...HL].map(c=>`<option value="${c}">${NAMES[c]||'Hyperliquid'}</option>`),...[...coins].map(c=>`<option value="${c}">`),'<option value="USD">'].join('')}
+function fillCoins(l){l=l.filter(c=>OK.test(c));coins=new Set([...l,'USDT']);fillList()}
+fillList();
+// Hyperliquid list of stocks, indices, commodities and currencies (cached for a day).
+(async()=>{
+  const c=S.get('cp-hl',null);if(c&&Date.now()-c.t<864e5)return;
+  try{const r=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'meta',dex:'xyz'})});
+    const l=(await r.json()).universe.filter(u=>!u.isDelisted).map(u=>u.name.split(':').pop()).filter(c=>OK.test(c));
+    if(l.length){HL=new Set(l);S.set('cp-hl',{t:Date.now(),l});fillList()}}catch(_){}
+})();
 (async()=>{
   const c=S.get('cp-coins',null);if(c&&Array.isArray(c.l))fillCoins(c.l);
   if(c&&Date.now()-c.t<864e5)return;
