@@ -197,7 +197,7 @@ function smaData(rows,n){const out=[];let s=0;
 function smaLast(rows,n){if(rows.length<n)return null;let s=0;for(let i=rows.length-n;i<rows.length;i++)s+=rows[i].close;return {time:rows.at(-1).time,value:s/n}}
 /* Tom DeMark TD Sequential.
    Setup: a bar whose close is below (buy) / above (sell) the close 4 bars earlier; 9 in a row completes it.
-   Only 9 and 13 are drawn; an arrow on a 9 marks a perfected setup. A 9 that is not perfected can be
+   Only 1, 9 and 13 are drawn; an arrow on a 9 marks a perfected setup. A 9 that is not perfected can be
    perfected by a later bar (low at or below the lows of bars 6 and 7 for buy, high at or above their highs for
    sell); that bar gets the arrow. The wait ends when the next 9 in either direction completes.
    Countdown: starts on a completed 9; counts bars (not necessarily in a row) closing at or below the low (buy) /
@@ -218,6 +218,9 @@ function tdMarks(rows){
     if(i>=4){const c4=rows[i-4].close;
       if(r.close<c4){bs++;ss=0}else if(r.close>c4){ss++;bs=0}else{bs=0;ss=0}}
     let nine=false;
+    // The 1 that starts each setup.
+    if(bs===1)m.push({time:r.time,position:'belowBar',shape:'circle',size:0,color:TDB,text:'1'});
+    if(ss===1)m.push({time:r.time,position:'aboveBar',shape:'circle',size:0,color:TDS,text:'1'});
     if(bs===9){ // perfected: low of bar 8 or 9 at or below the lows of bars 6 and 7
       const lvl=Math.min(lo(i-3),lo(i-2)),p=Math.min(lo(i-1),lo(i))<=lvl;
       m.push({time:r.time,position:'belowBar',shape:p?'arrowUp':'circle',size:p?1:0,color:TDB,text:'9'});
