@@ -130,7 +130,7 @@ const vcol=r=>r.close>=r.open?'rgba(26,143,90,.45)':'rgba(208,49,45,.45)';
 
 /* Simple moving averages of the pair's closes: SMA 50 red, SMA 200 blue. */
 const MA=[50,200],maOn=S.get('cp-ma',{50:true,200:true});
-const maOpt={lineWidth:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false};
+const maOpt={lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false};
 const maS={50:chart.addLineSeries({...maOpt,color:'#e3120b'}),200:chart.addLineSeries({...maOpt,color:'#2563eb'})};
 function smaData(rows,n){const out=[];let s=0;
   for(let i=0;i<rows.length;i++){s+=rows[i].close;if(i>=n)s-=rows[i-n].close;if(i>=n-1)out.push({time:rows[i].time,value:s/n})}
