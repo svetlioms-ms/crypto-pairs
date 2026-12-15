@@ -138,23 +138,29 @@ function smaData(rows,n){const out=[];let s=0;
 function smaLast(rows,n){if(rows.length<n)return null;let s=0;for(let i=rows.length-n;i<rows.length;i++)s+=rows[i].close;return {time:rows.at(-1).time,value:s/n}}
 /* Tom DeMark TD Sequential.
    Setup: a bar whose close is below (buy) / above (sell) the close 4 bars earlier; 9 in a row completes it.
+   Only 9 and 13 are drawn; an arrow on a 9 marks a perfected setup.
    Countdown: starts on a completed 9; counts bars (not necessarily in a row) closing at or below the low (buy) /
    at or above the high (sell) of 2 bars earlier; 13 completes it. A completed setup the other way cancels it. */
 let tdOn=S.get('cp-td',true);
 const TDB='#1a8f5a',TDS='#d0312d',TD13='#e68a00';
 function tdMarks(rows){
   const m=[];let bs=0,ss=0,bc=-1,sc=-1;
+  const lo=j=>rows[j].low,hi=j=>rows[j].high;
   for(let i=0;i<rows.length;i++){
     const r=rows[i];
     if(i>=4){const c4=rows[i-4].close;
       if(r.close<c4){bs++;ss=0}else if(r.close>c4){ss++;bs=0}else{bs=0;ss=0}}
-    if(bs){m.push({time:r.time,position:'belowBar',shape:'circle',size:0,color:TDB,text:String(bs)});
-      if(bs===9){bs=0;if(bc<0)bc=0;sc=-1}}
-    if(ss){m.push({time:r.time,position:'aboveBar',shape:'circle',size:0,color:TDS,text:String(ss)});
-      if(ss===9){ss=0;if(sc<0)sc=0;bc=-1}}
+    if(bs===9){ // perfected: low of bar 8 or 9 at or below the lows of bars 6 and 7
+      const p=Math.min(lo(i-1),lo(i))<=Math.min(lo(i-3),lo(i-2));
+      m.push({time:r.time,position:'belowBar',shape:p?'arrowUp':'circle',size:p?1:0,color:TDB,text:'9'});
+      bs=0;if(bc<0)bc=0;sc=-1}
+    if(ss===9){ // perfected: high of bar 8 or 9 at or above the highs of bars 6 and 7
+      const p=Math.max(hi(i-1),hi(i))>=Math.max(hi(i-3),hi(i-2));
+      m.push({time:r.time,position:'aboveBar',shape:p?'arrowDown':'circle',size:p?1:0,color:TDS,text:'9'});
+      ss=0;if(sc<0)sc=0;bc=-1}
     if(i>=2){
-      if(bc>=0&&r.close<=rows[i-2].low&&++bc===13){m.push({time:r.time,position:'belowBar',shape:'arrowUp',color:TD13,text:'13'});bc=-1}
-      if(sc>=0&&r.close>=rows[i-2].high&&++sc===13){m.push({time:r.time,position:'aboveBar',shape:'arrowDown',color:TD13,text:'13'});sc=-1}
+      if(bc>=0&&r.close<=rows[i-2].low&&++bc===13){m.push({time:r.time,position:'belowBar',shape:'circle',size:0,color:TD13,text:'13'});bc=-1}
+      if(sc>=0&&r.close>=rows[i-2].high&&++sc===13){m.push({time:r.time,position:'aboveBar',shape:'circle',size:0,color:TD13,text:'13'});sc=-1}
     }
   }
   return m;
