@@ -43,6 +43,25 @@ h1 small{display:block;font-size:13px;font-weight:400;color:var(--mut);margin-to
 .ctl .sp{flex:1}
 #leg{color:var(--mut);font-size:13px;font-variant-numeric:tabular-nums;padding:6px 0}
 #chart{flex:1;min-height:320px;position:relative;border-top:1px solid var(--panel);border-bottom:1px solid var(--panel)}
+#pick{display:none}
+/* Phone: the chart fills the screen under one compact bar; pair search, saved pairs and markets open with "Смени". */
+@media(max-width:700px){
+  .wrap{padding:0 10px}
+  body:not(.pk) #f,body:not(.pk) #favs,body:not(.pk) #mkts{display:none}
+  #pick{display:inline-flex;align-items:center;min-height:40px;margin-right:auto}
+  .head{flex-wrap:nowrap;align-items:center;gap:10px;padding:6px 0}
+  h1{font-size:22px;white-space:nowrap}h1 small{display:none}
+  .price{font-size:20px}.chg{font-size:12px}
+  .ctl{flex-wrap:nowrap;overflow-x:auto;gap:6px;padding-bottom:6px;scrollbar-width:none}
+  .ctl::-webkit-scrollbar{display:none}
+  .ctl>*{flex:none}.ctl .row{overflow:visible;padding:0}
+  .price,.chg{white-space:nowrap}.pd{display:none}
+  .ctl button{min-height:40px;padding:0 11px;font-size:14px}
+  .ctl .sp{display:none}
+  #more,#live{flex:none;white-space:nowrap}
+  #chart{flex:none;min-height:0;border-bottom:0}
+  #leg{position:absolute;top:2px;left:8px;right:64px;z-index:2;font-size:11px;line-height:1.35;padding:0;pointer-events:none;background:transparent}
+}
 #msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--mut);pointer-events:none;text-align:center;padding:16px;z-index:3}
 #msg:empty{display:none}
 .ma::before{content:"";display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:4px;background:#e3120b}
@@ -73,6 +92,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
   <div class="row" id="mkts" aria-label="Акции, индекси, суровини и валути"></div>
   <div class="head">
     <h1 id="ttl">—<small id="sub">&nbsp;</small></h1>
+    <button type="button" id="pick" aria-expanded="false" aria-controls="f favs mkts">Смени ▾</button>
     <div><div class="price" id="last">—</div><div class="chg" id="chg">&nbsp;</div></div>
   </div>
   <div class="ctl">
@@ -418,7 +438,7 @@ function draw(rows,src,fit){
 function head(){
   const {rows}=cur,[B,Q]=pair,L=rows.at(-1),ch=(L.close/rows[0].close-1)*100;
   $('last').textContent=fmt(L.close)+' '+Q;
-  $('chg').textContent=`${ch>=0?'▲':'▼'} ${fmt(Math.abs(ch),2)}% за периода`;
+  $('chg').innerHTML=`${ch>=0?'▲':'▼'} ${fmt(Math.abs(ch),2)}%<span class="pd"> за периода</span>`;
   $('chg').className='chg '+(ch>=0?'up':'down');
   let hi=-Infinity,lo=Infinity;for(const r of rows){if(r.high>hi)hi=r.high;if(r.low<lo)lo=r.low}
   const inv=1/L.close;
@@ -534,6 +554,22 @@ function drawFavs(){
   $('star').textContent=pair&&isFav(pair)?'★ Запазена':'☆ Запази';
   const a=$('favs').querySelector('[aria-current=true]');if(a)a.scrollIntoView({block:'nearest',inline:'nearest'});
 }
+/* Phone layout: legend over the chart, chart as tall as the screen allows. */
+const mq=matchMedia('(max-width:700px)'),legEl=$('leg'),legHome=legEl.parentNode;
+function layout(){
+  if(mq.matches){
+    if(legEl.parentNode!==chEl)chEl.append(legEl);
+    const top=chEl.getBoundingClientRect().top+scrollY;
+    chEl.style.height=Math.max(280,innerHeight-top)+'px';
+  }else{if(legEl.parentNode!==legHome)legHome.append(legEl);chEl.style.height=''}
+}
+function togglePick(v){
+  const on=document.body.classList.toggle('pk',v);
+  $('pick').setAttribute('aria-expanded',on);$('pick').textContent=on?'Затвори ▴':'Смени ▾';layout();
+  if(on&&mq.matches)scrollTo(0,0);
+}
+$('pick').onclick=()=>togglePick();
+addEventListener('resize',layout);mq.addEventListener('change',layout);
 function drawMkts(){
   $('mkts').innerHTML=MKTS.map(([l,p2])=>`<button data-o="${id(p2)}" aria-current="${!!pair&&id(p2)===id(pair)}">${l}</button>`).join('');
 }
@@ -554,6 +590,7 @@ function open(p,fromHash){
   $('b').value=p[0];$('q').value=p[1];
   const [B,Q]=p;
   $('ttl').firstChild.textContent=B+' / '+Q;
+  if(document.body.classList.contains('pk'))togglePick(false);
   $('sub').textContent=STABLE.has(Q)?`${nm(B)} в долари`:STABLE.has(B)?`Колко ${nm(Q)} за 1 долар`:`Колко ${nm(Q)} струва 1 ${nm(B)}`;
   drawFavs();drawMkts();load(true);
 }
@@ -601,7 +638,7 @@ fillList();
     S.set('cp-coins',{t:Date.now(),l});fillCoins(l)}catch(_){}
 })();
 
-markTf();showMode();
+markTf();showMode();layout();
 const start=parse(location.hash.slice(1))||(Array.isArray(S.get('cp-last',null))&&S.get('cp-last').every(c=>OK.test(c))?S.get('cp-last'):null)||favs[0]||DEF[0];
 open(start,!!location.hash);
 }
