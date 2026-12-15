@@ -114,7 +114,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
 <div class="wrap">
   <div class="stats" id="stats"></div>
   <footer id="src">&nbsp;</footer>
-  <p class="ver">Версия 20</p>
+  <p class="ver">Версия 21</p>
 </div>
 <script>/*!
  * @license
@@ -276,7 +276,7 @@ function applyRsi(){const d=rsiOn&&cur?rsiData(cur.rows):[];rsiS.setData(d);if(c
 layoutScales();
 function applyTd(){
   const t=(tdOn||tdstOn)&&cur?tdMarks(cur.rows):{m:[],res:[],sup:[]};
-  const mk=tdOn?t.m:[];candle.setMarkers(mk);area.setMarkers(mk);
+  const mk=tdOn?t.m:[];candle.setMarkers(mk);area.setMarkers(mk);mkKey=JSON.stringify(mk.slice(-4));
   tdR.setData(tdstOn?t.res:[]);tdSu.setData(tdstOn?t.sup:[]);
 }
 function showMode(){
@@ -514,10 +514,31 @@ const setLive=(on,txt)=>{$('live').className=on?'on':'';$('live').textContent=tx
 
 /* ---------- live updates ---------- */
 function closeWs(){if(ws){ws.onclose=ws.onmessage=null;try{ws.close()}catch(_){}ws=null}}
-let tq=0;
+/* Live prices change only the last candle, so only the last point of each line is updated. Replacing whole
+   series (setData) many times a second interrupted a finger or mouse drag and pulled the chart back to the
+   right edge. While the chart is held, updates wait and are applied on release. */
+let tq=0,holding=false,pending=false,mkKey='';
+$('chart').addEventListener('pointerdown',()=>{holding=true},true);
+$('chart').addEventListener('touchstart',()=>{holding=true},{capture:true,passive:true});
+const release=()=>{if(!holding)return;holding=false;if(pending){pending=false;tick()}};
+for(const ev of ['mouseup','touchend','touchcancel'])addEventListener(ev,release,true);
+function tdLight(){
+  if(!tdOn&&!tdstOn)return;
+  const t=tdMarks(cur.rows);
+  if(tdOn){const k=JSON.stringify(t.m.slice(-4));if(k!==mkKey){mkKey=k;candle.setMarkers(t.m);area.setMarkers(t.m)}}
+  if(tdstOn){tdR.update(t.res.at(-1));tdSu.update(t.sup.at(-1))}
+}
+function rsiLight(){
+  if(!rsiOn)return;const d=rsiData(cur.rows),L=d.at(-1);
+  if(L){rsiS.update(L);cur.rsi.set(L.time,L.value)}
+}
 function tick(){
-  if(tq||!cur)return;
+  if(!cur)return;
+  if(holding){pending=true;return}
+  if(tq)return;
   tq=setTimeout(()=>{tq=0;if(!cur)return;
+    if(holding){pending=true;return}
+    let newBar=false;
     const [B,Q]=pair,a=getCached(cur.src[0],B,tf),b=getCached(cur.src[1],Q,tf);
     const last=combine(a&&a.slice(-2),b&&b.slice(-2));if(!last.length)return;
     for(const r of last){
@@ -525,11 +546,12 @@ function tick(){
       candle.update({time:r.time,open:r.open,high:r.high,low:r.low,close:r.close});
       area.update({time:r.time,value:r.close});
       vol.update({time:r.time,value:r.v,color:vcol(r)});
-      if(r.time===cur.rows.at(-1).time)cur.rows[cur.rows.length-1]=r;else cur.rows.push(r);
+      if(r.time===cur.rows.at(-1).time)cur.rows[cur.rows.length-1]=r;else{cur.rows.push(r);newBar=true}
       cur.byT.set(r.time,r);
       for(const n of MA){const v=smaLast(cur.rows,n);if(v){maS[n].update(v);cur.ma[n].set(v.time,v.value)}}
     }
-    applyTd();applyRsi();
+    // A new candle can start a new TDST level, so then everything is redrawn once.
+    if(newBar){applyTd();applyRsi()}else{tdLight();rsiLight()}
     head();
   },250);
 }
