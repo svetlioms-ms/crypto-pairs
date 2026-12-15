@@ -295,20 +295,52 @@ async function loadOlder(){
 }
 chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(r&&r.from<30)loadOlder()});
 
-/* ---------- vertical panning ----------
-   With auto scale on, the chart can only move sideways. Dragging mostly up or down turns auto scale off,
-   so the chart then moves freely in every direction; "Авто мащаб" turns it back on. */
-let autoS=true,p0=null;
-function setAuto(v){autoS=v;chart.priceScale('right').applyOptions({autoScale:v});$('auto').setAttribute('aria-pressed',v)}
-$('auto').onclick=()=>setAuto(!autoS);
-const chEl=$('chart');
-chEl.addEventListener('pointerdown',e=>{p0=[e.clientX,e.clientY]},true);
-chEl.addEventListener('pointermove',e=>{
-  if(!p0||!autoS)return;const dx=e.clientX-p0[0],dy=e.clientY-p0[1];
-  if(Math.abs(dy)>8&&Math.abs(dy)>Math.abs(dx))setAuto(false)},true);
-// Dragging or double-clicking the price axis changes auto scale inside the chart: keep the button in step.
-const syncAuto=()=>{p0=null;const v=chart.priceScale('right').options().autoScale;if(v!==autoS){autoS=v;$('auto').setAttribute('aria-pressed',v)}};
-addEventListener('pointerup',syncAuto);addEventListener('pointercancel',syncAuto);chEl.addEventListener('dblclick',()=>setTimeout(syncAuto,0));
+/* ---------- vertical scale ----------
+   The chart library cannot set a price range itself, so the app keeps its own (manual) and hands it to the
+   chart through each series' autoscale provider. manual=null means auto scale.
+   - wheel or drag on the price axis: stretch / squeeze around the pointer
+   - drag mostly up or down on the chart: move it up or down
+   - "Авто мащаб": back to auto */
+let manual=null,drag=null;
+const TOPM=.08,BOTM=.25,mainS=()=>[candle,area,maS[50],maS[200],tdR,tdSu];
+chart.applyOptions({handleScale:{axisPressedMouseMove:{time:true,price:false},axisDoubleClickReset:{time:true,price:false}}});
+function applyRange(){
+  const f=manual?()=>({priceRange:{minValue:manual.min,maxValue:manual.max}}):o=>o();
+  for(const x of mainS())x.applyOptions({autoscaleInfoProvider:f});
+  $('auto').setAttribute('aria-pressed',!manual);
+}
+function setAuto(v){if(v||manual){if(v)manual=null;applyRange()}}
+const chEl=$('chart'),paneH=()=>chEl.clientHeight-chart.timeScale().height();
+// The range the chart shows now, between the margins kept for volume below and air above.
+function curRange(){
+  const H=paneH(),s=mode==='l'?area:candle,hi=s.coordinateToPrice(H*TOPM),lo=s.coordinateToPrice(H*(1-BOTM));
+  return hi!=null&&lo!=null&&hi>lo?{min:lo,max:hi}:null;
+}
+function zoomAt(y,f){
+  const r=manual||curRange();if(!r)return;
+  const s=mode==='l'?area:candle,c=s.coordinateToPrice(y)??(r.min+r.max)/2;
+  manual={min:c-(c-r.min)*f,max:c+(r.max-c)*f};applyRange();
+}
+const local=e=>{const b=chEl.getBoundingClientRect();return {x:e.clientX-b.left,y:e.clientY-b.top}};
+const onAxis=e=>{const p=local(e);return p.x>chart.timeScale().width()&&p.y<paneH()};
+$('auto').onclick=()=>{if(manual)setAuto(true);else{const r=curRange();if(r){manual=r;applyRange()}}};
+chEl.addEventListener('wheel',e=>{
+  if(!onAxis(e))return;e.preventDefault();e.stopPropagation();
+  zoomAt(local(e).y,e.deltaY>0?1.1:1/1.1)},{capture:true,passive:false});
+chEl.addEventListener('pointerdown',e=>{
+  const p=local(e);if(p.y>=paneH())return;
+  drag={x:p.x,y:p.y,axis:onAxis(e),on:false,r:null}},true);
+addEventListener('pointermove',e=>{
+  if(!drag)return;const p=local(e),dx=p.x-drag.x,dy=p.y-drag.y;
+  if(!drag.on){
+    if(Math.abs(dy)<6||(!drag.axis&&Math.abs(dy)<=Math.abs(dx)))return;
+    drag.on=true;drag.r=manual||curRange();drag.y=p.y;if(!drag.r){drag=null;return}return}
+  const r=drag.r,d=p.y-drag.y;
+  if(drag.axis){const f=Math.exp(d*.006),c=(r.min+r.max)/2;manual={min:c-(c-r.min)*f,max:c+(r.max-c)*f}}
+  else{const k=(r.max-r.min)/(paneH()*(1-TOPM-BOTM))*d;manual={min:r.min+k,max:r.max+k}}
+  applyRange()},true);
+const endDrag=()=>{drag=null};addEventListener('pointerup',endDrag);addEventListener('pointercancel',endDrag);
+chEl.addEventListener('dblclick',e=>{if(onAxis(e))setAuto(true)});
 
 /* ---------- drawing ---------- */
 function clearChart(){candle.setMarkers([]);area.setMarkers([]);tdR.setData([]);tdSu.setData([]);for(const n of MA)maS[n].setData([]);candle.setData([]);area.setData([]);vol.setData([]);cur=null;legend(null);
