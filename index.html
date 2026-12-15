@@ -298,7 +298,7 @@ chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(r&&r.from<30)loadOld
 /* ---------- vertical scale ----------
    The chart library cannot set a price range itself, so the app keeps its own (manual) and hands it to the
    chart through each series' autoscale provider. manual=null means auto scale.
-   - wheel on the chart, or drag on the price axis: stretch / squeeze around the pointer
+   - wheel or drag on the price axis: stretch / squeeze the price around the pointer
    - drag mostly up or down on the chart: move it up or down
    - "Авто мащаб": back to auto */
 let manual=null,drag=null;
@@ -324,10 +324,9 @@ function zoomAt(y,f){
 const local=e=>{const b=chEl.getBoundingClientRect();return {x:e.clientX-b.left,y:e.clientY-b.top}};
 const onAxis=e=>{const p=local(e);return p.x>chart.timeScale().width()&&p.y<paneH()};
 $('auto').onclick=()=>{if(manual)setAuto(true);else{const r=curRange();if(r){manual=r;applyRange()}}};
-// Wheel up/down anywhere on the chart stretches the price only. Ctrl + wheel (also a trackpad pinch)
-// zooms the time instead, and sideways swipes still scroll in time: those go on to the chart.
+// Wheel over the price axis stretches the price; over the chart it goes on to the chart, which stretches the time.
 chEl.addEventListener('wheel',e=>{
-  if(e.ctrlKey||e.metaKey||Math.abs(e.deltaY)<=Math.abs(e.deltaX)||local(e).y>=paneH())return;
+  if(!onAxis(e)||Math.abs(e.deltaY)<=Math.abs(e.deltaX))return;
   e.preventDefault();e.stopPropagation();
   zoomAt(local(e).y,e.deltaY>0?1.1:1/1.1)},{capture:true,passive:false});
 chEl.addEventListener('pointerdown',e=>{
