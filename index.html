@@ -42,7 +42,7 @@ h1 small{display:block;font-size:13px;font-weight:400;color:var(--mut);margin-to
 #chart{flex:1;min-height:320px;position:relative;border-top:1px solid var(--panel);border-bottom:1px solid var(--panel)}
 #msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--mut);pointer-events:none;text-align:center;padding:16px;z-index:3}
 #msg:empty{display:none}
-#live{font-size:13px;color:var(--mut)}
+#live,#more{font-size:13px;color:var(--mut)}
 #live.on::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--up);margin-right:6px;vertical-align:1px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;padding:10px 0}
 .stats div{background:var(--panel);border-radius:8px;padding:8px 12px}
@@ -69,7 +69,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
   <div class="ctl">
     <div class="row" id="tf"></div>
     <div class="row" id="mode"><button data-m="c">Свещи</button><button data-m="l">Линия</button></div>
-    <span class="sp"></span><span id="live"></span>
+    <span class="sp"></span><span id="more"></span><span id="live"></span>
   </div>
   <div id="leg">&nbsp;</div>
 </div>
@@ -146,21 +146,25 @@ function persist(k,rows){
   try{for(const x of Object.keys(localStorage))if(x.startsWith('k:'))localStorage.removeItem(x)}catch(_){}
   S.set('k:'+k,a);
 }
-async function fetchBin(c,t){
-  const r=await fetch(`https://api.binance.com/api/v3/klines?symbol=${c}USDT&interval=${t}&limit=1000`);
+// end (seconds): only candles that start before it, for loading older history.
+async function fetchBin(c,t,end){
+  const r=await fetch(`https://api.binance.com/api/v3/klines?symbol=${c}USDT&interval=${t}&limit=1000`+(end?`&endTime=${end*1000-1}`:''));
   if(!r.ok){const e=new Error(c+' липсва в Binance');e.bad=r.status===400;throw e}
   return (await r.json()).map(k=>({t:k[0]/1000,o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[7]}));
 }
-async function fetchCb(c,t){
-  const g=TF.find(x=>x[0]===t)[3];
-  const r=await fetch(`https://api.exchange.coinbase.com/products/${c}-USD/candles?granularity=${g}`);
+async function fetchCb(c,t,end){
+  const g=TF.find(x=>x[0]===t)[3],iso=s=>new Date(s*1000).toISOString();
+  const r=await fetch(`https://api.exchange.coinbase.com/products/${c}-USD/candles?granularity=${g}`+(end?`&start=${iso(end-300*g)}&end=${iso(end-1)}`:''));
   if(!r.ok)throw new Error(c+' липсва в Coinbase');
   return (await r.json()).map(k=>({t:k[0],l:+k[1],h:+k[2],o:+k[3],c:+k[4],v:k[5]*k[4]})).sort((a,b)=>a.t-b.t);
 }
 async function getCoin(src,c,t){
   if(STABLE.has(c))return null;
-  const rows=src==='b'?await fetchBin(c,t):await fetchCb(c,t);
-  const k=key(src,c,t);mem.set(k,rows);persist(k,rows);return rows;
+  let rows=src==='b'?await fetchBin(c,t):await fetchCb(c,t);
+  const k=key(src,c,t),old=mem.get(k);
+  // Keep older history already loaded by scrolling back.
+  if(old&&old.length&&rows.length&&old[0].t<rows[0].t)rows=old.filter(r=>r.t<rows[0].t).concat(rows);
+  mem.set(k,rows);persist(k,rows);return rows;
 }
 const guess=([B,Q])=>srcOf[B]==='c'||srcOf[Q]==='c'?'c':'b';
 async function fetchPair(p,t){
@@ -187,6 +191,38 @@ function combine(a,b){
   }
   return out;
 }
+
+/* ---------- older history (scroll left) ---------- */
+const done=new Set(),MAXC=20000;let busyOld=false;
+async function olderCoin(src,c,t){
+  const k=key(src,c,t),rows=mem.get(k);if(!rows||!rows.length||done.has(k))return;
+  const first=rows[0].t;
+  const got=(src==='b'?await fetchBin(c,t,first):await fetchCb(c,t,first)).filter(r=>r.t<first);
+  if(!got.length){done.add(k);return}
+  const now=mem.get(k)||rows;
+  mem.set(k,got.filter(r=>r.t<now[0].t).concat(now));
+}
+async function loadOlder(){
+  if(busyOld||!cur||!pair)return;
+  const my=req,t=tf,src=cur.src,[B,Q]=pair,coins=pair.filter(c=>!STABLE.has(c));
+  const ended=()=>coins.some(c=>done.has(key(src,c,t)));
+  if(ended()||cur.rows.length>=MAXC)return;
+  busyOld=true;$('more').textContent='Зареждам по-стари свещи…';
+  try{
+    await Promise.all(coins.map(c=>olderCoin(src,c,t)));
+    if(my!==req||t!==tf||!cur)return;
+    const rows=combine(getCached(src,B,t),getCached(src,Q,t));
+    if(rows.length>cur.rows.length){
+      const vr=chart.timeScale().getVisibleRange();
+      draw(rows,src,false);if(vr)chart.timeScale().setVisibleRange(vr);
+    }
+    $('more').textContent=ended()?'Това е цялата история':'';
+    const lr=chart.timeScale().getVisibleLogicalRange();
+    if(!ended()&&lr&&lr.from<30)setTimeout(loadOlder,200);
+  }catch(e){if(my===req)$('more').textContent='Не успях да заредя по-стари свещи'}
+  finally{busyOld=false}
+}
+chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(r&&r.from<30)loadOlder()});
 
 /* ---------- drawing ---------- */
 function clearChart(){candle.setData([]);area.setData([]);vol.setData([]);cur=null;legend(null);
@@ -260,7 +296,7 @@ function live(my){
 
 /* ---------- loading ---------- */
 async function load(fit){
-  clearTimeout(timer);closeWs();const my=++req;
+  clearTimeout(timer);closeWs();const my=++req;$('more').textContent='';
   const [B,Q]=pair;
   if(B===Q||(STABLE.has(B)&&STABLE.has(Q))){clearChart();$('msg').textContent='Избери две различни монети (поне едната да не е стейбълкойн).';$('src').innerHTML='&nbsp;';return}
   const g=guess(pair),ca=getCached(g,B,tf),cb=getCached(g,Q,tf);
