@@ -407,6 +407,12 @@ async function loadOlder(){
   finally{busyOld=false}
 }
 chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(r&&r.from<30)loadOlder()});
+// Keep the newest candle in view: at most a few empty slots after it, however hard the chart is swiped.
+const MAXGAP=6;
+chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{
+  if(!r||!cur)return;const max=cur.rows.length-1+MAXGAP;
+  if(r.to>max+.5)chart.timeScale().setVisibleLogicalRange({from:max-(r.to-r.from),to:max});
+});
 
 /* ---------- vertical scale ----------
    The chart library cannot set a price range itself, so the app keeps its own (manual) and hands it to the
@@ -444,7 +450,10 @@ chEl.addEventListener('wheel',e=>{
   zoomAt(local(e).y,e.deltaY>0?1.1:1/1.1)},{capture:true,passive:false});
 chEl.addEventListener('pointerdown',e=>{
   const p=local(e);if(p.y>=paneH())return;
-  drag={x:p.x,y:p.y,axis:onAxis(e),on:false,r:null}},true);
+  // On a touch screen only the price axis moves the price: a swipe on the chart moves it in time only,
+  // so the chart stays centred on the screen.
+  const axis=onAxis(e);if(!axis&&e.pointerType!=='mouse')return;
+  drag={x:p.x,y:p.y,axis,on:false,r:null}},true);
 addEventListener('pointermove',e=>{
   if(!drag)return;const p=local(e),dx=p.x-drag.x,dy=p.y-drag.y;
   if(!drag.on){
