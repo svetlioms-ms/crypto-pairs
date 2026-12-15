@@ -407,11 +407,12 @@ async function loadOlder(){
   finally{busyOld=false}
 }
 chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(r&&r.from<30)loadOlder()});
-// Keep the newest candle in view: at most a few empty slots after it, however hard the chart is swiped.
-const MAXGAP=6;
+// The chart follows the finger exactly and stops when the finger stops: no gliding on after a swipe.
+chart.applyOptions({kineticScroll:{touch:false,mouse:false}});
+// Only a wall far out: the newest candle can't be pushed past the middle of the screen.
 chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{
-  if(!r||!cur)return;const max=cur.rows.length-1+MAXGAP;
-  if(r.to>max+.5)chart.timeScale().setVisibleLogicalRange({from:max-(r.to-r.from),to:max});
+  if(!r||!cur)return;const w=r.to-r.from,max=cur.rows.length-1+w/2;
+  if(r.to>max+.5)chart.timeScale().setVisibleLogicalRange({from:max-w,to:max});
 });
 
 /* ---------- vertical scale ----------
