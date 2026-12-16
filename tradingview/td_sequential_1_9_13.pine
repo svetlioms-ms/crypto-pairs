@@ -1,0 +1,110 @@
+//@version=6
+indicator("TD Sequential (1 / 9 / 13)", shorttitle="TD Seq", overlay=true, max_labels_count=500)
+
+// ───── Настройки ─────
+show1All    = input.bool(false, "Показвай 1 за всеки setup (иначе само за завършени 9)")
+showPerf    = input.bool(true,  "Различен цвят за perfected 9")
+useQual     = input.bool(true,  "13 qualifier (low ≤ close на countdown бар 8 / high ≥ за sell)")
+useTDST     = input.bool(true,  "Отмени countdown при пробив на TDST")
+recycle     = input.bool(false, "Рестартирай countdown при нов 9 в същата посока")
+buyCol      = input.color(color.new(color.green, 0),  "Buy цвят")
+sellCol     = input.color(color.new(color.red, 0),    "Sell цвят")
+perfBuyCol  = input.color(color.new(color.lime, 0),   "Perfected buy 9")
+perfSellCol = input.color(color.new(color.orange, 0), "Perfected sell 9")
+
+// ───── TD Setup ─────
+var int buySetup  = 0
+var int sellSetup = 0
+buySetup  := close < close[4] ? buySetup + 1  : 0
+sellSetup := close > close[4] ? sellSetup + 1 : 0
+
+buy9  = buySetup == 9
+sell9 = sellSetup == 9
+
+hh9 = ta.highest(high, 9)
+ll9 = ta.lowest(low, 9)
+
+// Perfection: low на бар 8 или 9 ≤ low на бар 6 и 7 (обратното за sell)
+buyPerf  = (low <= low[2] and low <= low[3]) or (low[1] <= low[2] and low[1] <= low[3])
+sellPerf = (high >= high[2] and high >= high[3]) or (high[1] >= high[2] and high[1] >= high[3])
+
+// "1"
+if show1All
+    if buySetup == 1
+        label.new(bar_index, na, "1", yloc=yloc.belowbar, style=label.style_none, textcolor=buyCol, size=size.small)
+    if sellSetup == 1
+        label.new(bar_index, na, "1", yloc=yloc.abovebar, style=label.style_none, textcolor=sellCol, size=size.small)
+else
+    if buy9
+        label.new(bar_index - 8, na, "1", yloc=yloc.belowbar, style=label.style_none, textcolor=buyCol, size=size.small)
+    if sell9
+        label.new(bar_index - 8, na, "1", yloc=yloc.abovebar, style=label.style_none, textcolor=sellCol, size=size.small)
+
+// "9"
+if buy9
+    label.new(bar_index, na, "9", yloc=yloc.belowbar, style=label.style_none, textcolor=showPerf and buyPerf ? perfBuyCol : buyCol, size=size.normal)
+if sell9
+    label.new(bar_index, na, "9", yloc=yloc.abovebar, style=label.style_none, textcolor=showPerf and sellPerf ? perfSellCol : sellCol, size=size.normal)
+
+// ───── TD Countdown ─────
+var bool  buyActive  = false
+var int   buyCD      = 0
+var float buyCD8     = na
+var float buyTDST    = na
+var bool  sellActive = false
+var int   sellCD     = 0
+var float sellCD8    = na
+var float sellTDST   = na
+
+if buy9 and (not buyActive or recycle)
+    buyActive := true
+    buyCD     := 0
+    buyCD8    := na
+    buyTDST   := hh9
+if buy9
+    sellActive := false   // противоположен setup отменя sell countdown
+if sell9 and (not sellActive or recycle)
+    sellActive := true
+    sellCD     := 0
+    sellCD8    := na
+    sellTDST   := ll9
+if sell9
+    buyActive := false
+
+bool buy13  = false
+bool sell13 = false
+
+if buyActive
+    if useTDST and close > buyTDST
+        buyActive := false
+    else if close <= low[2]
+        if buyCD < 12
+            buyCD += 1
+            if buyCD == 8
+                buyCD8 := close
+        else if not useQual or low <= buyCD8
+            buy13     := true
+            buyActive := false
+
+if sellActive
+    if useTDST and close < sellTDST
+        sellActive := false
+    else if close >= high[2]
+        if sellCD < 12
+            sellCD += 1
+            if sellCD == 8
+                sellCD8 := close
+        else if not useQual or high >= sellCD8
+            sell13     := true
+            sellActive := false
+
+if buy13
+    label.new(bar_index, na, "13", yloc=yloc.belowbar, style=label.style_label_up, color=buyCol, textcolor=color.white, size=size.normal)
+if sell13
+    label.new(bar_index, na, "13", yloc=yloc.abovebar, style=label.style_label_down, color=sellCol, textcolor=color.white, size=size.normal)
+
+// ───── Аларми ─────
+alertcondition(buy9,   "Buy Setup 9",      "TD Sequential: Buy Setup 9")
+alertcondition(sell9,  "Sell Setup 9",     "TD Sequential: Sell Setup 9")
+alertcondition(buy13,  "Buy Countdown 13", "TD Sequential: Buy Countdown 13")
+alertcondition(sell13, "Sell Countdown 13","TD Sequential: Sell Countdown 13")
