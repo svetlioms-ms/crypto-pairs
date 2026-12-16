@@ -41,6 +41,18 @@ oneSell = show1All ? sellSetup == 1 : sell9
 plotchar(oneBuy,  "Buy 1",  "1", location.belowbar, buyCol,  offset=oneOff, size=size.tiny)
 plotchar(oneSell, "Sell 1", "1", location.abovebar, sellCol, offset=oneOff, size=size.tiny)
 
+// "1" за текущия (още незавършен) setup — показва се веднага щом започне
+showLive1 = input.bool(true, "Показвай 1 и за текущия незавършен setup")
+var label liveBuy1  = na
+var label liveSell1 = na
+if barstate.islast and showLive1 and not show1All
+    label.delete(liveBuy1)
+    label.delete(liveSell1)
+    if buySetup >= 1 and buySetup < 9
+        liveBuy1 := label.new(bar_index - (buySetup - 1), na, "1", yloc=yloc.belowbar, style=label.style_none, textcolor=buyCol, size=size.small)
+    if sellSetup >= 1 and sellSetup < 9
+        liveSell1 := label.new(bar_index - (sellSetup - 1), na, "1", yloc=yloc.abovebar, style=label.style_none, textcolor=sellCol, size=size.small)
+
 // "9"
 if buy9
     label.new(bar_index, low, showArrow and buyPerf ? "▲\n9" : "9", yloc=yloc.price, style=label.style_label_up, color=color.new(color.white, 100), textcolor=showPerf and buyPerf ? perfBuyCol : buyCol, size=nineSize, text_formatting=text.format_bold)
