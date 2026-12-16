@@ -15,7 +15,8 @@ nineSize    = input.string(size.large, "Размер на 9", options=[size.norm
 showArrow   = input.bool(true,  "Стрелка при perfected setup")
 showTDST    = input.bool(true,  "Показвай TDST линии")
 stopOnBreak = input.bool(false, "Спри TDST линията при пробив (close)")
-tdstWidth   = input.int(3, "Дебелина на TDST линиите", minval=1, maxval=4)
+tdstWidth   = input.int(2, "Дебелина на TDST линиите", minval=1, maxval=4)
+tdstTransp  = input.int(60, "Прозрачност на TDST линиите (0-100)", minval=0, maxval=100)
 
 // ───── TD Setup ─────
 var int buySetup  = 0
@@ -60,10 +61,10 @@ var bool resAlive = false
 var bool supAlive = false
 
 if showTDST and buy9
-    resLine  := line.new(bar_index - 8, hh9, bar_index, hh9, color=sellCol, width=tdstWidth, style=line.style_dashed)
+    resLine  := line.new(bar_index - 8, hh9, bar_index, hh9, color=color.new(sellCol, tdstTransp), width=tdstWidth, style=line.style_dashed)
     resAlive := true
 if showTDST and sell9
-    supLine  := line.new(bar_index - 8, ll9, bar_index, ll9, color=buyCol, width=tdstWidth, style=line.style_dashed)
+    supLine  := line.new(bar_index - 8, ll9, bar_index, ll9, color=color.new(buyCol, tdstTransp), width=tdstWidth, style=line.style_dashed)
     supAlive := true
 
 if resAlive and not buy9
@@ -128,9 +129,9 @@ if sellActive
             sellActive := false
 
 if buy13
-    label.new(bar_index, na, "13", yloc=yloc.belowbar, style=label.style_label_up, color=buyCol, textcolor=color.white, size=size.normal)
+    label.new(bar_index, na, "13", yloc=yloc.belowbar, style=label.style_label_up, color=color.new(color.white, 100), textcolor=buyCol, size=nineSize)
 if sell13
-    label.new(bar_index, na, "13", yloc=yloc.abovebar, style=label.style_label_down, color=sellCol, textcolor=color.white, size=size.normal)
+    label.new(bar_index, na, "13", yloc=yloc.abovebar, style=label.style_label_down, color=color.new(color.white, 100), textcolor=sellCol, size=nineSize)
 
 // ───── Аларми ─────
 alertcondition(buy9,   "Buy Setup 9",      "TD Sequential: Buy Setup 9")
