@@ -38,8 +38,8 @@ sellPerf = (high >= high[2] and high >= high[3]) or (high[1] >= high[2] and high
 oneOff  = show1All ? 0 : -8
 oneBuy  = show1All ? buySetup == 1  : buy9
 oneSell = show1All ? sellSetup == 1 : sell9
-plotchar(oneBuy,  "Buy 1",  "1", location.belowbar, buyCol,  offset=oneOff, size=size.small)
-plotchar(oneSell, "Sell 1", "1", location.abovebar, sellCol, offset=oneOff, size=size.small)
+plotchar(oneBuy,  "Buy 1",  "1", location.belowbar, buyCol,  offset=oneOff, size=size.tiny)
+plotchar(oneSell, "Sell 1", "1", location.abovebar, sellCol, offset=oneOff, size=size.tiny)
 
 // "9"
 if buy9
