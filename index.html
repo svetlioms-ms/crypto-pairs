@@ -73,7 +73,7 @@ h1 small{display:block;font-size:13px;font-weight:400;color:var(--mut);margin-to
 .ma[data-s="200"]::before{background:#2563eb}
 .tdst::before{content:"";display:inline-block;width:14px;margin-right:6px;vertical-align:4px;border-top:2px dashed #d0312d;box-shadow:0 4px 0 -2px #1a8f5a}
 .rsi::before{content:"";display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:4px;background:#7c3aed}
-.rib::before,.st::before{content:"";display:inline-block;width:14px;height:6px;margin-right:6px;vertical-align:2px;border-top:2px solid #1a8f5a;border-bottom:2px solid #d0312d}
+.rib::before,.st::before{content:"";display:inline-block;width:14px;height:6px;margin-right:6px;vertical-align:2px;border-top:2px solid #f6c309;border-bottom:2px solid #f60c0c}
 .st::before{height:3px;border:0;background:linear-gradient(90deg,#1a8f5a 50%,#d0312d 50%)}
 [data-x][aria-pressed=true],[data-r][aria-pressed=true],[data-t][aria-pressed=true],.ma[aria-pressed=true]{background:var(--panel);color:var(--ink);border-color:var(--mut)}
 #live,#more{font-size:13px;color:var(--mut)}
@@ -116,7 +116,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
 <div class="wrap">
   <div class="stats" id="stats"></div>
   <footer id="src">&nbsp;</footer>
-  <p class="ver">Версия 22</p>
+  <p class="ver">Версия 23</p>
 </div>
 <script>/*!
  * @license
@@ -289,12 +289,11 @@ function ema(rows,n){const out=[],k=2/(n+1);let e=null,s0=0;
     if(i<n-1){s0+=c;out.push(null);continue}
     e=i===n-1?(s0+c)/n:c*k+e*(1-k);out.push(e)}
   return out}
+// Colours of TradingView's built-in Moving Average Ribbon (yellow → orange → red), spread over the 8 EMAs.
+const RIBC=['#f6c309','#f8b005','#fb9800','#fb8100','#fb6500','#f94a04','#f82c08','#f60c0c'];
 function ribData(rows){
   const E=RIB.map(n=>ema(rows,n));
-  return RIB.map((n,j)=>{const a=(.9-j*.075).toFixed(2);
-    return rows.map((r,i)=>{const v=E[j][i];if(v==null)return {time:r.time};
-      const up=E[0][i]!=null&&E[7][i]!=null?E[0][i]>=E[7][i]:true;
-      return {time:r.time,value:v,color:up?`rgba(26,143,90,${a})`:`rgba(208,49,45,${a})`}})});
+  return RIB.map((n,j)=>rows.map((r,i)=>{const v=E[j][i];return v==null?{time:r.time}:{time:r.time,value:v,color:RIBC[j]}}));
 }
 function stData(rows,n=10,f=3){
   // ATR = Wilder's average of the true range, started with the plain average of the first n bars.
