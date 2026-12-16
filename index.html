@@ -67,6 +67,30 @@ h1 small{display:block;font-size:13px;font-weight:400;color:var(--mut);margin-to
   #chart{flex:none;min-height:0;border-bottom:0}
   #leg{position:absolute;top:2px;left:8px;right:64px;z-index:2;font-size:11px;line-height:1.35;padding:0;pointer-events:none;background:transparent}
 }
+/* Computer: the controls take as little height as possible so the chart gets the screen. Search, title and price
+   share one line, saved pairs and markets the next, then timeframes and indicators; the values of the candle
+   under the mouse sit over the chart. Lines wrap on narrower windows. */
+@media(min-width:701px){
+  .top{display:flex;flex-wrap:wrap;align-items:center;column-gap:16px;padding-bottom:6px}
+  #f{order:1;flex:none;padding:6px 0;gap:6px}
+  .head{order:2;flex:1 0 auto;flex-wrap:nowrap;align-items:center;justify-content:flex-end;gap:18px;padding:6px 0}
+  #favs{order:3;flex:0 1 auto;padding:0 0 6px;gap:6px}
+  #mkts{order:4;flex:1 1 300px;padding:0 0 6px;gap:6px}
+  .ctl{order:5;flex:1 1 100%;flex-wrap:nowrap;gap:6px}
+  .ctl .row{padding:0;gap:6px}
+  #tf{flex:none}#mode{flex:0 1 auto;overflow-x:auto;scrollbar-width:thin}
+  .ctl .sp{flex:1 1 0}#more,#live,#auto{flex:none;white-space:nowrap}
+  input{min-height:34px;width:96px;font-size:15px}
+  button{min-height:34px;padding:0 11px;font-size:14px}
+  #mkts button{min-height:34px;padding:0 10px}
+  h1{font-size:24px;white-space:nowrap}
+  h1 small{display:inline;font-size:13px;margin:0 0 0 10px}
+  .head>div:last-child{display:flex;align-items:baseline;gap:10px}
+  .price{font-size:24px;white-space:nowrap}.chg{white-space:nowrap}
+  #leg{position:absolute;top:4px;left:10px;right:80px;z-index:2;font-size:12px;line-height:1.35;padding:0;pointer-events:none;background:transparent}
+}
+@media(min-width:701px) and (max-width:1250px){h1 small{display:none}.pd{display:none}
+}
 #msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--mut);pointer-events:none;text-align:center;padding:16px;z-index:3}
 #msg:empty{display:none}
 .ma::before{content:"";display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:4px;background:#e3120b}
@@ -87,7 +111,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap top">
   <form id="f" autocomplete="off">
     <input id="b" list="coins" placeholder="LTC" aria-label="Първа монета" maxlength="15" required>
     <button type="button" id="sw" aria-label="Размени монетите">⇄</button>
@@ -116,7 +140,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
 <div class="wrap">
   <div class="stats" id="stats"></div>
   <footer id="src">&nbsp;</footer>
-  <p class="ver">Версия 24</p>
+  <p class="ver">Версия 25</p>
 </div>
 <script>/*!
  * @license
@@ -690,11 +714,11 @@ function drawFavs(){
 /* Phone layout: legend over the chart, chart as tall as the screen allows. */
 const mq=matchMedia('(max-width:700px)'),legEl=$('leg'),legHome=legEl.parentNode;
 function layout(){
+  if(legEl.parentNode!==chEl)chEl.append(legEl);
   if(mq.matches){
-    if(legEl.parentNode!==chEl)chEl.append(legEl);
     const top=chEl.getBoundingClientRect().top+scrollY;
     chEl.style.height=Math.max(280,innerHeight-top)+'px';
-  }else{if(legEl.parentNode!==legHome)legHome.append(legEl);chEl.style.height=''}
+  }else chEl.style.height='';
 }
 function togglePick(v){
   const on=document.body.classList.toggle('pk',v);
