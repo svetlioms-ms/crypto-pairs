@@ -116,7 +116,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
 <div class="wrap">
   <div class="stats" id="stats"></div>
   <footer id="src">&nbsp;</footer>
-  <p class="ver">Версия 23</p>
+  <p class="ver">Версия 24</p>
 </div>
 <script>/*!
  * @license
@@ -531,13 +531,18 @@ function clearChart(){rsiS.setData([]);stS.setData([]);ribS.forEach(x=>x.setData
 function draw(rows,src,fit){
   if(!rows.length)throw new Error('Няма общи данни за двете монети в този период');
   dec=decFor(Math.max(...rows.map(r=>r.high)));
+  // Remember the view counted from the newest candle, so new data (e.g. fresh candles after the saved ones)
+  // keeps the newest candle where it was instead of pushing it off the right edge.
+  const ts=chart.timeScale(),lr=ts.getVisibleLogicalRange(),pl=cur?cur.rows.length:0;
   for(const s of [area,candle,maS[50],maS[200],tdR,tdSu,stS,...ribS])s.applyOptions({priceFormat:{type:'price',precision:dec,minMove:10**-dec}});
   candle.setData(rows.map(({time,open,high,low,close})=>({time,open,high,low,close})));
   area.setData(rows.map(r=>({time:r.time,value:r.close})));
   vol.setData(rows.map(r=>({time:r.time,value:r.v,color:vcol(r)})));
   const ma={};for(const n of MA){const d=smaData(rows,n);maS[n].setData(d);ma[n]=new Map(d.map(x=>[x.time,x.value]))}
   cur={rows,src,ma,byT:new Map(rows.map(r=>[r.time,r]))};applyTd();applyRsi();applyExtra();
-  if(fit){setAuto(true);chart.timeScale().fitContent()}
+  const n=rows.length-1;
+  if(fit||!lr||!pl){setAuto(true);const w=Math.min(n+4,innerWidth<=700?70:140);ts.setVisibleLogicalRange({from:n+4-w,to:n+4})}
+  else{const sh=n-(pl-1);ts.setVisibleLogicalRange({from:lr.from+sh,to:lr.to+sh})}
   $('msg').textContent='';head();
 }
 function head(){
