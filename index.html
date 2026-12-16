@@ -73,7 +73,9 @@ h1 small{display:block;font-size:13px;font-weight:400;color:var(--mut);margin-to
 .ma[data-s="200"]::before{background:#2563eb}
 .tdst::before{content:"";display:inline-block;width:14px;margin-right:6px;vertical-align:4px;border-top:2px dashed #d0312d;box-shadow:0 4px 0 -2px #1a8f5a}
 .rsi::before{content:"";display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:4px;background:#7c3aed}
-[data-r][aria-pressed=true],[data-t][aria-pressed=true],.ma[aria-pressed=true]{background:var(--panel);color:var(--ink);border-color:var(--mut)}
+.rib::before,.st::before{content:"";display:inline-block;width:14px;height:6px;margin-right:6px;vertical-align:2px;border-top:2px solid #1a8f5a;border-bottom:2px solid #d0312d}
+.st::before{height:3px;border:0;background:linear-gradient(90deg,#1a8f5a 50%,#d0312d 50%)}
+[data-x][aria-pressed=true],[data-r][aria-pressed=true],[data-t][aria-pressed=true],.ma[aria-pressed=true]{background:var(--panel);color:var(--ink);border-color:var(--mut)}
 #live,#more{font-size:13px;color:var(--mut)}
 #live.on::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--up);margin-right:6px;vertical-align:1px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;padding:10px 0}
@@ -105,7 +107,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
   </div>
   <div class="ctl">
     <div class="row" id="tf"></div>
-    <div class="row" id="mode"><button data-m="c">Свещи</button><button data-m="l">Линия</button><button data-s="50" class="ma">SMA 50</button><button data-s="200" class="ma">SMA 200</button><button data-t="td">TD Seq</button><button data-t="tdst" class="tdst">TDST</button><button data-r="rsi" class="rsi">RSI</button></div>
+    <div class="row" id="mode"><button data-m="c">Свещи</button><button data-m="l">Линия</button><button data-s="50" class="ma">SMA 50</button><button data-s="200" class="ma">SMA 200</button><button data-t="td">TD Seq</button><button data-t="tdst" class="tdst">TDST</button><button data-r="rsi" class="rsi">RSI</button><button data-x="rib" class="rib">EMA Ribbon</button><button data-x="st" class="st">Supertrend</button></div>
     <span class="sp"></span><span id="more"></span><span id="live"></span><button id="auto" aria-pressed="true" title="Автоматичен вертикален мащаб">Авто мащаб</button>
   </div>
   <div id="leg">&nbsp;</div>
@@ -114,7 +116,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
 <div class="wrap">
   <div class="stats" id="stats"></div>
   <footer id="src">&nbsp;</footer>
-  <p class="ver">Версия 21</p>
+  <p class="ver">Версия 22</p>
 </div>
 <script>/*!
  * @license
@@ -274,13 +276,67 @@ function layoutScales(){
 }
 function applyRsi(){const d=rsiOn&&cur?rsiData(cur.rows):[];rsiS.setData(d);if(cur)cur.rsi=new Map(d.map(x=>[x.time,x.value]))}
 layoutScales();
+
+/* EMA Ribbon: EMAs 20, 25 … 55, green while the fastest is above the slowest, red otherwise; fainter as they slow.
+   Supertrend (ATR 10, factor 3, as TradingView): green under the price in an uptrend, red over it in a downtrend. */
+const RIB=[20,25,30,35,40,45,50,55];
+let ribOn=S.get('cp-rib',true),stOn=S.get('cp-st',true),stKey='';
+const lineOpt={lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false};
+const ribS=RIB.map(()=>chart.addLineSeries(lineOpt));
+const stS=chart.addLineSeries({...lineOpt,lineWidth:2});
+function ema(rows,n){const out=[],k=2/(n+1);let e=null,s0=0;
+  for(let i=0;i<rows.length;i++){const c=rows[i].close;
+    if(i<n-1){s0+=c;out.push(null);continue}
+    e=i===n-1?(s0+c)/n:c*k+e*(1-k);out.push(e)}
+  return out}
+function ribData(rows){
+  const E=RIB.map(n=>ema(rows,n));
+  return RIB.map((n,j)=>{const a=(.9-j*.075).toFixed(2);
+    return rows.map((r,i)=>{const v=E[j][i];if(v==null)return {time:r.time};
+      const up=E[0][i]!=null&&E[7][i]!=null?E[0][i]>=E[7][i]:true;
+      return {time:r.time,value:v,color:up?`rgba(26,143,90,${a})`:`rgba(208,49,45,${a})`}})});
+}
+function stData(rows,n=10,f=3){
+  // ATR = Wilder's average of the true range, started with the plain average of the first n bars.
+  const out=[];let sum=0,atr=null,up=null,dn=null,tr=1,pc=null;
+  for(let i=0;i<rows.length;i++){const r=rows[i];
+    const t=pc==null?r.high-r.low:Math.max(r.high-r.low,Math.abs(r.high-pc),Math.abs(r.low-pc));
+    if(i<n){sum+=t;if(i===n-1)atr=sum/n}else atr=(atr*(n-1)+t)/n;
+    if(atr==null){pc=r.close;out.push({time:r.time});continue}
+    const m=(r.high+r.low)/2;let u=m-f*atr,d=m+f*atr;
+    if(up!=null){
+      if(!(u>up||pc<up))u=up;      // the lower band only rises while the price holds above it
+      if(!(d<dn||pc>dn))d=dn;      // the upper band only falls while the price holds below it
+      if(tr===-1&&r.close>d)tr=1;else if(tr===1&&r.close<u)tr=-1;
+    }
+    up=u;dn=d;pc=r.close;
+    out.push({time:r.time,value:tr===1?u:d,color:tr===1?'#1a8f5a':'#d0312d',tr});
+  }
+  // Break the line where the trend flips instead of joining the two sides.
+  for(let i=1;i<out.length;i++)if(out[i].tr&&out[i-1].tr&&out[i].tr!==out[i-1].tr)out[i-1]={...out[i-1],color:'transparent'};
+  return out;
+}
+const strip=d=>d.map(({tr,...x})=>x);
+function applyExtra(){
+  const rows=cur?cur.rows:[];
+  const R=ribOn&&cur?ribData(rows):null;ribS.forEach((x,j)=>x.setData(R?R[j]:[]));
+  const T=stOn&&cur?stData(rows):[];stS.setData(strip(T));
+  if(cur){cur.st=new Map(T.filter(x=>x.value!=null).map(x=>[x.time,x]));stKey=T.length?T.at(-1).tr+'|'+T.at(-1).time:''}
+}
+function extraLight(){
+  const rows=cur.rows;
+  if(ribOn){const R=ribData(rows);ribS.forEach((x,j)=>{const L=R[j].at(-1);if(L)x.update(L)})}
+  if(stOn){const T=stData(rows),L=T.at(-1);if(!L)return;
+    if(L.tr+'|'+L.time!==stKey){applyExtra();return}
+    stS.update(strip([L])[0]);cur.st.set(L.time,L)}
+}
 function applyTd(){
   const t=(tdOn||tdstOn)&&cur?tdMarks(cur.rows):{m:[],res:[],sup:[]};
   const mk=tdOn?t.m:[];candle.setMarkers(mk);area.setMarkers(mk);mkKey=JSON.stringify(mk.slice(-4));
   tdR.setData(tdstOn?t.res:[]);tdSu.setData(tdstOn?t.sup:[]);
 }
 function showMode(){
-  for(const x of $('mode').children)x.setAttribute('aria-pressed',x.dataset.m?x.dataset.m===mode:x.dataset.r?rsiOn:x.dataset.s?!!maOn[x.dataset.s]:x.dataset.t==='td'?tdOn:tdstOn);
+  for(const x of $('mode').children)x.setAttribute('aria-pressed',x.dataset.m?x.dataset.m===mode:x.dataset.x?(x.dataset.x==='rib'?ribOn:stOn):x.dataset.r?rsiOn:x.dataset.s?!!maOn[x.dataset.s]:x.dataset.t==='td'?tdOn:tdstOn);
   applyTd();
   area.applyOptions({visible:mode==='l'});candle.applyOptions({visible:mode==='c'});
   for(const n of MA)maS[n].applyOptions({visible:!!maOn[n]});
@@ -288,6 +344,7 @@ function showMode(){
 const legend=d=>{
   let t=d?`О ${fmt(d.open)}  В ${fmt(d.high)}  Н ${fmt(d.low)}  З ${fmt(d.close)}  · обем $${short(d.v)}`:'\u00a0';
   if(d&&cur)for(const n of MA){const v=maOn[n]&&cur.ma[n].get(d.time);if(v)t+=`  · SMA${n} ${fmt(v)}`}
+  if(d&&cur&&stOn&&cur.st){const v=cur.st.get(d.time);if(v)t+=`  · ST ${v.tr===1?'↑':'↓'} ${fmt(v.value)}`}
   if(d&&cur&&rsiOn&&cur.rsi){const v=cur.rsi.get(d.time);if(v!=null)t+=`  · RSI ${v.toFixed(1)}`}
   $('leg').textContent=t};
 chart.subscribeCrosshairMove(p=>{if(cur)legend(p.time!=null&&cur.byT.get(p.time)||cur.rows.at(-1))});
@@ -424,7 +481,7 @@ chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{
    - drag mostly up or down on the chart: move it up or down
    - "Авто мащаб": back to auto */
 let manual=null,drag=null;
-const TOPM=.08,mainS=()=>[candle,area,maS[50],maS[200],tdR,tdSu];
+const TOPM=.08,mainS=()=>[candle,area,maS[50],maS[200],tdR,tdSu,stS,...ribS];
 chart.applyOptions({handleScale:{axisPressedMouseMove:{time:true,price:false},axisDoubleClickReset:{time:true,price:false}}});
 function applyRange(){
   const f=manual?()=>({priceRange:{minValue:manual.min,maxValue:manual.max}}):o=>o();
@@ -470,17 +527,17 @@ const endDrag=()=>{drag=null};addEventListener('pointerup',endDrag);addEventList
 chEl.addEventListener('dblclick',e=>{if(onAxis(e))setAuto(true)});
 
 /* ---------- drawing ---------- */
-function clearChart(){rsiS.setData([]);candle.setMarkers([]);area.setMarkers([]);tdR.setData([]);tdSu.setData([]);for(const n of MA)maS[n].setData([]);candle.setData([]);area.setData([]);vol.setData([]);cur=null;legend(null);
+function clearChart(){rsiS.setData([]);stS.setData([]);ribS.forEach(x=>x.setData([]));candle.setMarkers([]);area.setMarkers([]);tdR.setData([]);tdSu.setData([]);for(const n of MA)maS[n].setData([]);candle.setData([]);area.setData([]);vol.setData([]);cur=null;legend(null);
   $('last').textContent='—';$('chg').innerHTML='&nbsp;';$('stats').innerHTML=''}
 function draw(rows,src,fit){
   if(!rows.length)throw new Error('Няма общи данни за двете монети в този период');
   dec=decFor(Math.max(...rows.map(r=>r.high)));
-  for(const s of [area,candle,maS[50],maS[200],tdR,tdSu])s.applyOptions({priceFormat:{type:'price',precision:dec,minMove:10**-dec}});
+  for(const s of [area,candle,maS[50],maS[200],tdR,tdSu,stS,...ribS])s.applyOptions({priceFormat:{type:'price',precision:dec,minMove:10**-dec}});
   candle.setData(rows.map(({time,open,high,low,close})=>({time,open,high,low,close})));
   area.setData(rows.map(r=>({time:r.time,value:r.close})));
   vol.setData(rows.map(r=>({time:r.time,value:r.v,color:vcol(r)})));
   const ma={};for(const n of MA){const d=smaData(rows,n);maS[n].setData(d);ma[n]=new Map(d.map(x=>[x.time,x.value]))}
-  cur={rows,src,ma,byT:new Map(rows.map(r=>[r.time,r]))};applyTd();applyRsi();
+  cur={rows,src,ma,byT:new Map(rows.map(r=>[r.time,r]))};applyTd();applyRsi();applyExtra();
   if(fit){setAuto(true);chart.timeScale().fitContent()}
   $('msg').textContent='';head();
 }
@@ -551,7 +608,7 @@ function tick(){
       for(const n of MA){const v=smaLast(cur.rows,n);if(v){maS[n].update(v);cur.ma[n].set(v.time,v.value)}}
     }
     // A new candle can start a new TDST level, so then everything is redrawn once.
-    if(newBar){applyTd();applyRsi()}else{tdLight();rsiLight()}
+    if(newBar){applyTd();applyRsi();applyExtra()}else{tdLight();rsiLight();extraLight()}
     head();
   },250);
 }
@@ -688,7 +745,9 @@ $('tf').innerHTML=TF.map(([k,l])=>`<button data-k="${k}">${l}</button>`).join(''
 const markTf=()=>{for(const x of $('tf').children)x.setAttribute('aria-pressed',x.dataset.k===tf)};
 $('tf').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.k===tf)return;tf=b.dataset.k;S.set('cp-tf',tf);markTf();load(true)};
 $('mode').onclick=e=>{const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.r){rsiOn=!rsiOn;S.set('cp-rsi',rsiOn);layoutScales();applyRsi()}
+  if(b.dataset.x==='rib'){ribOn=!ribOn;S.set('cp-rib',ribOn);applyExtra()}
+  else if(b.dataset.x){stOn=!stOn;S.set('cp-st',stOn);applyExtra()}
+  else if(b.dataset.r){rsiOn=!rsiOn;S.set('cp-rsi',rsiOn);layoutScales();applyRsi()}
   else if(b.dataset.t==='td'){tdOn=!tdOn;S.set('cp-td',tdOn)}
   else if(b.dataset.t){tdstOn=!tdstOn;S.set('cp-tdst',tdstOn)}
   else if(b.dataset.s){maOn[b.dataset.s]=!maOn[b.dataset.s];S.set('cp-ma',maOn)}else{mode=b.dataset.m;S.set('cp-mode',mode)}
