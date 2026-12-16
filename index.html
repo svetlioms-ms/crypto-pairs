@@ -102,6 +102,11 @@ h1 small{display:block;font-size:13px;font-weight:400;color:var(--mut);margin-to
 [data-x][aria-pressed=true],[data-r][aria-pressed=true],[data-t][aria-pressed=true],.ma[aria-pressed=true]{background:var(--panel);color:var(--ink);border-color:var(--mut)}
 #live,#more{font-size:13px;color:var(--mut)}
 #live.on::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--up);margin-right:6px;vertical-align:1px}
+.conv{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 12px;margin-top:10px;background:var(--panel);border-radius:8px}
+.conv .cl{color:var(--mut);font-size:13px;width:100%}
+.conv label{display:flex;align-items:center;gap:6px;flex:1 1 150px;max-width:320px}
+.conv input{flex:1;width:auto;min-width:0;text-transform:none;font-variant-numeric:tabular-nums}
+.conv b{white-space:nowrap}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;padding:10px 0}
 .stats div{background:var(--panel);border-radius:8px;padding:8px 12px}
 .stats span{display:block;color:var(--mut);font-size:13px}
@@ -138,9 +143,15 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
 </div>
 <div id="chart"><div id="msg">Зареждане…</div></div>
 <div class="wrap">
+  <form class="conv" id="conv" aria-label="Конвертор" onsubmit="return false">
+    <span class="cl">Конвертор</span>
+    <label><input id="ca" inputmode="decimal" aria-label="Количество от първата монета" value="1"><b id="cal">—</b></label>
+    <span aria-hidden="true">=</span>
+    <label><input id="cb" inputmode="decimal" aria-label="Количество от втората монета"><b id="cbl">—</b></label>
+  </form>
   <div class="stats" id="stats"></div>
   <footer id="src">&nbsp;</footer>
-  <p class="ver">Версия 25</p>
+  <p class="ver">Версия 26</p>
 </div>
 <script>/*!
  * @license
@@ -569,6 +580,20 @@ function draw(rows,src,fit){
   else{const sh=n-(pl-1);ts.setVisibleLogicalRange({from:lr.from+sh,to:lr.to+sh})}
   $('msg').textContent='';head();
 }
+/* Converter: type an amount of either coin and the other follows at the latest price (Q per 1 B).
+   The side you typed in stays as typed while the price moves. */
+let convFrom='a',convPair='';
+const numIn=v=>{const x=parseFloat(String(v).replace(/\s/g,'').replace(',','.'));return isFinite(x)?x:null};
+const numOut=v=>v==null||!isFinite(v)?'':v.toLocaleString('bg-BG',{useGrouping:false,maximumFractionDigits:Math.min(10,decFor(Math.abs(v)||1)+2)});
+function conv(){
+  if(!cur)return;const p=cur.rows.at(-1).close,[B,Q]=pair;
+  if(convPair!==B+'/'+Q){if(convFrom==='b'&&convPair)$('ca').value='1';convFrom='a';convPair=B+'/'+Q}
+  $('cal').textContent=B;$('cbl').textContent=Q;
+  if(convFrom==='a'){const a=numIn($('ca').value);$('cb').value=a==null?'':numOut(a*p)}
+  else{const b=numIn($('cb').value);$('ca').value=b==null?'':numOut(b/p)}
+}
+$('ca').addEventListener('input',()=>{convFrom='a';conv()});
+$('cb').addEventListener('input',()=>{convFrom='b';conv()});
 function head(){
   const {rows}=cur,[B,Q]=pair,L=rows.at(-1),ch=(L.close/rows[0].close-1)*100;
   $('last').textContent=fmt(L.close)+' '+Q;
@@ -581,6 +606,7 @@ function head(){
   st.push(['Обем (свещ)','$'+short(L.v)]);
   if(!STABLE.has(B))st.push([(NAMES[B]||B)+' цена',usd(L.pa)]);
   if(!STABLE.has(Q))st.push([(NAMES[Q]||Q)+' цена',usd(L.pb)]);
+  conv();
   $('stats').innerHTML=st.map(([l,v])=>`<div><span>${l}</span><b>${v}</b></div>`).join('');
   legend(L);document.title=`${fmt(L.close)} ${B}/${Q}`;
 }
