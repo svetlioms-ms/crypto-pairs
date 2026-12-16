@@ -11,9 +11,11 @@ buyCol      = input.color(color.new(color.green, 0),  "Buy цвят")
 sellCol     = input.color(color.new(color.red, 0),    "Sell цвят")
 perfBuyCol  = input.color(color.new(color.lime, 0),   "Perfected buy 9")
 perfSellCol = input.color(color.new(color.orange, 0), "Perfected sell 9")
+nineSize    = input.string(size.large, "Размер на 9", options=[size.normal, size.large, size.huge])
+showArrow   = input.bool(true,  "Стрелка при perfected setup")
 showTDST    = input.bool(true,  "Показвай TDST линии")
 stopOnBreak = input.bool(false, "Спри TDST линията при пробив (close)")
-tdstWidth   = input.int(1, "Дебелина на TDST линиите", minval=1, maxval=4)
+tdstWidth   = input.int(3, "Дебелина на TDST линиите", minval=1, maxval=4)
 
 // ───── TD Setup ─────
 var int buySetup  = 0
@@ -45,9 +47,9 @@ else
 
 // "9"
 if buy9
-    label.new(bar_index, na, "9", yloc=yloc.belowbar, style=label.style_none, textcolor=showPerf and buyPerf ? perfBuyCol : buyCol, size=size.normal)
+    label.new(bar_index, na, showArrow and buyPerf ? "▲\n9" : "9", yloc=yloc.belowbar, style=label.style_label_up, color=color.new(color.white, 100), textcolor=showPerf and buyPerf ? perfBuyCol : buyCol, size=nineSize)
 if sell9
-    label.new(bar_index, na, "9", yloc=yloc.abovebar, style=label.style_none, textcolor=showPerf and sellPerf ? perfSellCol : sellCol, size=size.normal)
+    label.new(bar_index, na, showArrow and sellPerf ? "9\n▼" : "9", yloc=yloc.abovebar, style=label.style_label_down, color=color.new(color.white, 100), textcolor=showPerf and sellPerf ? perfSellCol : sellCol, size=nineSize)
 
 // ───── TDST линии ─────
 // Buy setup 9 → съпротива на най-високия high от setup-а
