@@ -1,5 +1,5 @@
 //@version=6
-indicator("TD Sequential (1 / 9 / 13)", shorttitle="TD Seq", overlay=true, max_labels_count=500)
+indicator("TD Sequential (1 / 9 / 13)", shorttitle="TD Seq", overlay=true, max_labels_count=500, max_lines_count=500)
 
 // ───── Настройки ─────
 show1All    = input.bool(false, "Показвай 1 за всеки setup (иначе само за завършени 9)")
@@ -11,6 +11,9 @@ buyCol      = input.color(color.new(color.green, 0),  "Buy цвят")
 sellCol     = input.color(color.new(color.red, 0),    "Sell цвят")
 perfBuyCol  = input.color(color.new(color.lime, 0),   "Perfected buy 9")
 perfSellCol = input.color(color.new(color.orange, 0), "Perfected sell 9")
+showTDST    = input.bool(true,  "Показвай TDST линии")
+stopOnBreak = input.bool(false, "Спри TDST линията при пробив (close)")
+tdstWidth   = input.int(1, "Дебелина на TDST линиите", minval=1, maxval=4)
 
 // ───── TD Setup ─────
 var int buySetup  = 0
@@ -45,6 +48,30 @@ if buy9
     label.new(bar_index, na, "9", yloc=yloc.belowbar, style=label.style_none, textcolor=showPerf and buyPerf ? perfBuyCol : buyCol, size=size.normal)
 if sell9
     label.new(bar_index, na, "9", yloc=yloc.abovebar, style=label.style_none, textcolor=showPerf and sellPerf ? perfSellCol : sellCol, size=size.normal)
+
+// ───── TDST линии ─────
+// Buy setup 9 → съпротива на най-високия high от setup-а
+// Sell setup 9 → подкрепа на най-ниския low от setup-а
+var line resLine  = na
+var line supLine  = na
+var bool resAlive = false
+var bool supAlive = false
+
+if showTDST and buy9
+    resLine  := line.new(bar_index - 8, hh9, bar_index, hh9, color=sellCol, width=tdstWidth, style=line.style_dashed)
+    resAlive := true
+if showTDST and sell9
+    supLine  := line.new(bar_index - 8, ll9, bar_index, ll9, color=buyCol, width=tdstWidth, style=line.style_dashed)
+    supAlive := true
+
+if resAlive and not buy9
+    line.set_x2(resLine, bar_index)
+    if stopOnBreak and close > line.get_y1(resLine)
+        resAlive := false
+if supAlive and not sell9
+    line.set_x2(supLine, bar_index)
+    if stopOnBreak and close < line.get_y1(supLine)
+        supAlive := false
 
 // ───── TD Countdown ─────
 var bool  buyActive  = false
