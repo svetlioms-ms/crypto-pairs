@@ -34,17 +34,12 @@ ll9 = ta.lowest(low, 9)
 buyPerf  = (low <= low[2] and low <= low[3]) or (low[1] <= low[2] and low[1] <= low[3])
 sellPerf = (high >= high[2] and high >= high[3]) or (high[1] >= high[2] and high[1] >= high[3])
 
-// "1"
-if show1All
-    if buySetup == 1
-        label.new(bar_index, na, "1", yloc=yloc.belowbar, style=label.style_none, textcolor=buyCol, size=size.small)
-    if sellSetup == 1
-        label.new(bar_index, na, "1", yloc=yloc.abovebar, style=label.style_none, textcolor=sellCol, size=size.small)
-else
-    if buy9
-        label.new(bar_index - 8, na, "1", yloc=yloc.belowbar, style=label.style_none, textcolor=buyCol, size=size.small)
-    if sell9
-        label.new(bar_index - 8, na, "1", yloc=yloc.abovebar, style=label.style_none, textcolor=sellCol, size=size.small)
+// "1" — с plotchar (не се трие от лимита от 500 етикета)
+oneOff  = show1All ? 0 : -8
+oneBuy  = show1All ? buySetup == 1  : buy9
+oneSell = show1All ? sellSetup == 1 : sell9
+plotchar(oneBuy,  "Buy 1",  "1", location.belowbar, buyCol,  offset=oneOff, size=size.small)
+plotchar(oneSell, "Sell 1", "1", location.abovebar, sellCol, offset=oneOff, size=size.small)
 
 // "9"
 if buy9
