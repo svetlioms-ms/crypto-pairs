@@ -154,7 +154,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
   </form>
   <div class="stats" id="stats"></div>
   <footer id="src">&nbsp;</footer>
-  <p class="ver">Версия 28</p>
+  <p class="ver">Версия 29</p>
 </div>
 <script>/*!
  * @license
@@ -845,8 +845,9 @@ function drawTl(){
   if(pair&&id(pair)!==tlPair){tlPair=id(pair);tlSel=-1;tlA=null;tlTmp.setData([])}
   const L=tlList();
   L.forEach((l,i)=>{if(!tlS[i])tlS[i]=chart.addLineSeries(tlOpt);
-    tlS[i].applyOptions({color:i===tlSel?TLSEL:TLC,lineWidth:i===tlSel?3:1});tlS[i].setData(tlPts(l)||[])});
-  for(let i=L.length;i<tlS.length;i++)tlS[i].setData([]);
+    const d=tlPts(l)||[];tlS[i].applyOptions({color:i===tlSel?TLSEL:TLC,lineWidth:i===tlSel?2:1});tlS[i].setData(d);
+    tlS[i].setMarkers(i===tlSel&&d.length?d.map(x=>({time:x.time,position:'inBar',shape:'circle',color:TLSEL,size:.6})):[])});
+  for(let i=L.length;i<tlS.length;i++){tlS[i].setData([]);tlS[i].setMarkers([])}
   $('tldel').hidden=tlSel<0;$('tl').setAttribute('aria-pressed',tlDraw);
   chEl.style.cursor=tlDraw?'crosshair':'';
 }
@@ -864,16 +865,62 @@ function onTlClick(p){
     if(q.t===tlA.t)return;
     const [a,b]=q.t>tlA.t?[tlA,q]:[q,tlA],L=[...tlList(),[a.t,a.p,b.t,b.p]];
     tlSave(L);tlSel=-1;tlStop();return}
-  // Select the line nearest the click, within 10 pixels.
-  if(!p.point){tlSel=-1;drawTl();return}
-  const ts=chart.timeScale();let best=-1,bd=10;
+  // Select the line nearest the click.
+  const h=p.point?tlHit(p.point.x,p.point.y,false):null,best=h?h.i:-1;
+  if(best!==tlSel){tlSel=best;drawTl()}
+}
+// The line under a point (chart pixels): its index and whether the point is on one of its ends or on the line.
+function tlHit(x,y,touch){
+  const ts=chart.timeScale(),R=touch?22:10,E=touch?26:12;let best=null,bd=R;
   tlList().forEach((l,i)=>{const d=tlPts(l);if(!d||!tlS[i])return;
     const x1=ts.timeToCoordinate(d[0].time),x2=ts.timeToCoordinate(d[1].time),y1=tlS[i].priceToCoordinate(d[0].value),y2=tlS[i].priceToCoordinate(d[1].value);
     if([x1,x2,y1,y2].some(v=>v==null))return;
-    const dx=x2-x1,dy=y2-y1,k=Math.max(0,Math.min(1,((p.point.x-x1)*dx+(p.point.y-y1)*dy)/(dx*dx+dy*dy||1)));
-    const dist=Math.hypot(p.point.x-(x1+k*dx),p.point.y-(y1+k*dy));if(dist<bd){bd=dist;best=i}});
-  if(best!==tlSel){tlSel=best;drawTl()}
+    const e1=Math.hypot(x-x1,y-y1),e2=Math.hypot(x-x2,y-y2);
+    if(i===tlSel||touch){if(e1<E&&e1<bd+E){best={i,part:'a'};bd=0;return}if(e2<E&&e2<bd+E){best={i,part:'b'};bd=0;return}}
+    const dx=x2-x1,dy=y2-y1,k=Math.max(0,Math.min(1,((x-x1)*dx+(y-y1)*dy)/(dx*dx+dy*dy||1)));
+    const dist=Math.hypot(x-(x1+k*dx),y-(y1+k*dy));if(dist<bd){bd=dist;best={i,part:'line'}}});
+  return best;
 }
+/* Moving a line: press on it and drag. Its ends move just that end; anywhere else moves the whole line.
+   While a line is held the chart itself does not scroll. */
+let tlMove=null;
+const tlStep=()=>TF.find(x=>x[0]===tf)[2];
+function tlAt(x,y){
+  const ts=chart.timeScale(),lg=ts.coordinateToLogical(x);if(lg==null||!tlS[0])return null;
+  const n=cur.rows.length-1,i=Math.round(lg),price=tlS[0].coordinateToPrice(y);
+  // Past the newest candle the time goes on by whole candles, so a line can reach into the future.
+  const t=i<=n?cur.rows[Math.max(0,i)].time:cur.rows[n].time+(i-n)*tlStep();
+  return price==null?null:{i,t,p:price};
+}
+chEl.addEventListener('pointerdown',e=>{
+  if(tlDraw||!cur||(e.pointerType==='mouse'&&e.button!==0))return;
+  const r=chEl.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  if(x>chart.timeScale().width()||y>paneH())return;
+  const h=tlHit(x,y,e.pointerType!=='mouse');if(!h)return;
+  const a=tlAt(x,y);if(!a)return;
+  drag=null;tlMove={id:e.pointerId,i:h.i,part:h.part,a,orig:tlList()[h.i].slice(),moved:false,
+    opts:{handleScroll:chart.options().handleScroll,handleScale:chart.options().handleScale}};
+  chart.applyOptions({handleScroll:false,handleScale:false});
+  if(tlSel!==h.i){tlSel=h.i;drawTl()}
+  e.preventDefault();
+},true);
+addEventListener('pointermove',e=>{
+  if(!tlMove||e.pointerId!==tlMove.id)return;
+  const r=chEl.getBoundingClientRect(),q=tlAt(e.clientX-r.left,e.clientY-r.top);if(!q)return;
+  const m=tlMove,[t1,p1,t2,p2]=m.orig;let l;
+  if(m.part==='line'){const dt=(q.i-m.a.i)*tlStep(),dp=q.p-m.a.p;l=[t1+dt,p1+dp,t2+dt,p2+dp]}
+  else if(m.part==='a')l=[q.t,q.p,t2,p2];else l=[t1,p1,q.t,q.p];
+  if(l[0]===l[2])return;
+  if(l[0]>l[2]){l=[l[2],l[3],l[0],l[1]];m.part=m.part==='a'?'b':m.part==='b'?'a':m.part;m.orig=m.part==='line'?m.orig:[l[0],l[1],l[2],l[3]]}
+  m.moved=true;const L=tlList().slice();L[m.i]=l;tls[id(pair)]=L;drawTl();
+},true);
+const tlEnd=e=>{if(!tlMove||(e&&e.pointerId!==tlMove.id))return;
+  chart.applyOptions(tlMove.opts);if(tlMove.moved)tlSave(tlList());tlMove=null};
+addEventListener('pointerup',tlEnd,true);addEventListener('pointercancel',tlEnd,true);
+// The mouse pointer shows when it is over a line that can be moved.
+chEl.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse'||tlDraw||tlMove||!cur||!tlList().length)return;
+  const r=chEl.getBoundingClientRect(),h=tlHit(e.clientX-r.left,e.clientY-r.top,false);
+  chEl.style.cursor=h?(h.part==='line'?'move':'grab'):''});
 // The chart's own click event skips a second click that comes quickly, so taps are read here: a press and
 // release that hardly moved is a click; anything longer is a drag that moves the chart.
 let tlDown=null;
