@@ -78,7 +78,7 @@ h1 small{display:block;font-size:13px;font-weight:400;color:var(--mut);margin-to
   #mkts{order:4;flex:1 1 300px;padding:0 0 6px;gap:6px}
   .ctl{order:5;flex:1 1 100%;flex-wrap:nowrap;gap:6px}
   .ctl .row{padding:0;gap:6px}
-  #tf{flex:none}#mode{flex:0 1 auto;overflow-x:auto;scrollbar-width:thin}
+  #tf{flex:none}#draw{flex:none}#mode{flex:0 1 auto;overflow-x:auto;scrollbar-width:thin}
   .ctl .sp{flex:1 1 0}#more,#live,#auto{flex:none;white-space:nowrap}
   input{min-height:34px;width:96px;font-size:15px}
   button{min-height:34px;padding:0 11px;font-size:14px}
@@ -98,6 +98,8 @@ h1 small{display:block;font-size:13px;font-weight:400;color:var(--mut);margin-to
 .tdst::before{content:"";display:inline-block;width:14px;margin-right:6px;vertical-align:4px;border-top:2px dashed #d0312d;box-shadow:0 4px 0 -2px #1a8f5a}
 .rsi::before{content:"";display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:4px;background:#7c3aed}
 .rib::before,.st::before{content:"";display:inline-block;width:14px;height:6px;margin-right:6px;vertical-align:2px;border-top:2px solid #f6c309;border-bottom:2px solid #f60c0c}
+.tl::before{content:"";display:inline-block;width:14px;height:2px;margin-right:6px;vertical-align:4px;background:#2962ff;transform:rotate(-30deg)}
+#tldel{color:var(--down)}
 .st::before{height:3px;border:0;background:linear-gradient(90deg,#1a8f5a 50%,#d0312d 50%)}
 [data-x][aria-pressed=true],[data-r][aria-pressed=true],[data-t][aria-pressed=true],.ma[aria-pressed=true]{background:var(--panel);color:var(--ink);border-color:var(--mut)}
 #live,#more{font-size:13px;color:var(--mut)}
@@ -137,6 +139,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
   <div class="ctl">
     <div class="row" id="tf"></div>
     <div class="row" id="mode"><button data-m="c">Свещи</button><button data-m="l">Линия</button><button data-s="50" class="ma">SMA 50</button><button data-s="200" class="ma">SMA 200</button><button data-t="td">TD Seq</button><button data-t="tdst" class="tdst">TDST</button><button data-r="rsi" class="rsi">RSI</button><button data-x="rib" class="rib">EMA Ribbon</button><button data-x="st" class="st">Supertrend</button></div>
+    <div class="row" id="draw"><button type="button" id="tl" class="tl" aria-pressed="false" title="Чертай тренд линия: натисни две точки по графиката">Тренд линия</button><button type="button" id="tldel" hidden>Изтрий линия</button></div>
     <span class="sp"></span><span id="more"></span><span id="live"></span><button id="auto" aria-pressed="true" title="Автоматичен вертикален мащаб">Авто мащаб</button>
   </div>
   <div id="leg">&nbsp;</div>
@@ -151,7 +154,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
   </form>
   <div class="stats" id="stats"></div>
   <footer id="src">&nbsp;</footer>
-  <p class="ver">Версия 26</p>
+  <p class="ver">Версия 27</p>
 </div>
 <script>/*!
  * @license
@@ -170,7 +173,7 @@ const OK=/^[A-Z0-9]{1,15}$/;
 const STABLE=new Set(['USDT','USD','USDC']);
 const DEF=[['LTC','SOL'],['ICP','SOL'],['ICP','LTC'],['FET','SYRUP'],['AVAX','INJ'],['AVAX','ICP']];
 // [id, label, binance seconds, coinbase granularity]
-const TF=[['15m','15 мин',900,900],['1h','1 час',3600,3600],['4h','4 часа',14400,21600],['1d','1 ден',86400,86400],['1w','1 седм.',604800,86400]];
+const TF=[['15m','15 мин',900,900],['1h','1 час',3600,3600],['4h','4 часа',14400,21600],['1d','1 ден',86400,86400],['3d','3 дни',259200,259200],['1w','1 седм.',604800,86400],['1M','1 месец',2592000,2592000]];
 let favs=S.get('cp-favs',DEF).filter(p=>Array.isArray(p)&&p.length===2&&p.every(c=>OK.test(c)));
 let tf=S.get('cp-tf','1d');if(!TF.some(x=>x[0]===tf))tf='1d';
 let mode=S.get('cp-mode','c');
@@ -398,12 +401,28 @@ function persist(k,rows){
   S.set('k:'+k,a);
 }
 // end (seconds): only candles that start before it, for loading older history.
-async function fetchBin(c,t,end){
-  const r=await fetch(`https://api.binance.com/api/v3/klines?symbol=${c}USDT&interval=${t}&limit=1000`+(end?`&endTime=${end*1000-1}`:''));
+/* Candles built from days, so every source and coin has the same candle start times:
+   weeks start on Monday, 3-day candles count from 1 Jan 1970, months start on the 1st (UTC). */
+const BUCKET={'1w':t=>t-((new Date(t*1000).getUTCDay()+6)%7)*86400,'3d':t=>t-t%259200,
+  '1M':t=>{const d=new Date(t*1000);return Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1)/1000}};
+const DAYS={'1w':7,'3d':3,'1M':31};
+function agg(rows,t){
+  const f=BUCKET[t],w=[];
+  for(const d of rows){const b=f(d.t),L=w.at(-1);
+    if(L&&L.t===b){L.h=Math.max(L.h,d.h);L.l=Math.min(L.l,d.l);L.c=d.c;L.v+=d.v}else w.push({...d,t:b})}
+  // A window that starts mid-candle gives a short first candle: leave it for the next page of history.
+  if(w.length>1&&rows.length&&f(rows[0].t)!==rows[0].t)w.shift();
+  return w;
+}
+async function fetchBin(c,t,end,n=1000){
+  // Binance's own 3-day candles start on each coin's listing day, so two coins would not line up.
+  if(t==='3d')return agg(await fetchBin(c,'1d',end,Math.min(1000,n*3)),t);
+  const r=await fetch(`https://api.binance.com/api/v3/klines?symbol=${c}USDT&interval=${t}&limit=${n}`+(end?`&endTime=${end*1000-1}`:''));
   if(!r.ok){const e=new Error(c+' липсва в Binance');e.bad=r.status===400;throw e}
   return (await r.json()).map(k=>({t:k[0]/1000,o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[7]}));
 }
 async function fetchCb(c,t,end){
+  if(t==='3d'||t==='1M')return agg(await fetchCb(c,'1d',end),t);
   const g=TF.find(x=>x[0]===t)[3],iso=s=>new Date(s*1000).toISOString();
   const r=await fetch(`https://api.exchange.coinbase.com/products/${c}-USD/candles?granularity=${g}`+(end?`&start=${iso(end-300*g)}&end=${iso(end-1)}`:''));
   if(!r.ok)throw new Error(c+' липсва в Coinbase');
@@ -411,8 +430,8 @@ async function fetchCb(c,t,end){
 }
 const HMS={'15m':9e5,'1h':36e5,'4h':144e5,'1d':864e5,'1w':6048e5};
 async function fetchHL(c,t,end,n=1000){
-  // Hyperliquid weeks start on Thursday; build Monday weeks from days so they line up with Binance.
-  const it=t==='1w'?'1d':t,e=end?end*1000-1:Date.now(),st=Math.max(0,e-HMS[it]*(t==='1w'?n*7:n));
+  // Hyperliquid weeks start on Thursday and its months are 30 days: build them from days so they line up with Binance.
+  const ag=t in BUCKET,it=ag?'1d':t,e=end?end*1000-1:Date.now(),st=Math.max(0,e-HMS[it]*(ag?n*DAYS[t]:n));
   const r=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({type:'candleSnapshot',req:{coin:'xyz:'+c,interval:it,startTime:st,endTime:e}})});
   if(!r.ok)throw new Error(r.status===429?'Hyperliquid е натоварен за момент':'Няма връзка с Hyperliquid');
@@ -421,12 +440,7 @@ async function fetchHL(c,t,end,n=1000){
   let rows=a.map(k=>{let o=+k.o,h=+k.h,l=+k.l,cl=+k.c;const v=+k.v*cl;
     if(INV.has(c))[o,h,l,cl]=[1/o,1/l,1/h,1/cl];
     return {t:k.t/1000,o,h,l,c:cl,v}});
-  if(t==='1w'){const w=[];
-    for(const d of rows){const ws=d.t-((new Date(d.t*1000).getUTCDay()+6)%7)*86400,L=w.at(-1);
-      if(L&&L.t===ws){L.h=Math.max(L.h,d.h);L.l=Math.min(L.l,d.l);L.c=d.c;L.v+=d.v}else w.push({...d,t:ws})}
-    // A window that starts mid-week would give a short first week: leave it for the next page of history.
-    if(st>0&&w.length>1&&rows.length&&new Date(rows[0].t*1000).getUTCDay()!==1)w.shift();
-    rows=w}
+  if(ag)rows=agg(rows,t);
   return rows;
 }
 const fetchSrc=(src,c,t,end)=>src==='h'?fetchHL(c,t,end):src==='c'?fetchCb(c,t,end):fetchBin(c,t,end);
@@ -561,7 +575,7 @@ const endDrag=()=>{drag=null};addEventListener('pointerup',endDrag);addEventList
 chEl.addEventListener('dblclick',e=>{if(onAxis(e))setAuto(true)});
 
 /* ---------- drawing ---------- */
-function clearChart(){rsiS.setData([]);stS.setData([]);ribS.forEach(x=>x.setData([]));candle.setMarkers([]);area.setMarkers([]);tdR.setData([]);tdSu.setData([]);for(const n of MA)maS[n].setData([]);candle.setData([]);area.setData([]);vol.setData([]);cur=null;legend(null);
+function clearChart(){rsiS.setData([]);for(const x of tlS)x.setData([]);tlTmp.setData([]);stS.setData([]);ribS.forEach(x=>x.setData([]));candle.setMarkers([]);area.setMarkers([]);tdR.setData([]);tdSu.setData([]);for(const n of MA)maS[n].setData([]);candle.setData([]);area.setData([]);vol.setData([]);cur=null;legend(null);
   $('last').textContent='—';$('chg').innerHTML='&nbsp;';$('stats').innerHTML=''}
 function draw(rows,src,fit){
   if(!rows.length)throw new Error('Няма общи данни за двете монети в този период');
@@ -574,7 +588,7 @@ function draw(rows,src,fit){
   area.setData(rows.map(r=>({time:r.time,value:r.close})));
   vol.setData(rows.map(r=>({time:r.time,value:r.v,color:vcol(r)})));
   const ma={};for(const n of MA){const d=smaData(rows,n);maS[n].setData(d);ma[n]=new Map(d.map(x=>[x.time,x.value]))}
-  cur={rows,src,ma,byT:new Map(rows.map(r=>[r.time,r]))};applyTd();applyRsi();applyExtra();
+  cur={rows,src,ma,byT:new Map(rows.map(r=>[r.time,r]))};applyTd();applyRsi();applyExtra();if(typeof drawTl==='function')drawTl();
   const n=rows.length-1;
   if(fit||!lr||!pl){setAuto(true);const w=Math.min(n+4,innerWidth<=700?70:140);ts.setVisibleLogicalRange({from:n+4-w,to:n+4})}
   else{const sh=n-(pl-1);ts.setVisibleLogicalRange({from:lr.from+sh,to:lr.to+sh})}
@@ -667,19 +681,22 @@ function tick(){
   },250);
 }
 // Binance coins stream over a WebSocket; Hyperliquid coins are asked for their latest candles every 10 s.
+// Hyperliquid coins, and Binance coins on 3-day candles (built from days, so Binance's stream doesn't fit),
+// are asked for their latest candles every 10 s.
+const polled=x=>x==='h'||(x==='b'&&tf==='3d');
 async function pollHL(my){
   const s=cur&&cur.src;if(my!==req||!s)return;
-  try{await Promise.all(pair.map(async(c,i)=>{if(s[i]!=='h')return;
-    const k=key('h',c,tf),rows=mem.get(k);if(!rows)return;
-    for(const r of await fetchHL(c,tf,null,tf==='1w'?2:3)){const L=rows.at(-1);
+  try{await Promise.all(pair.map(async(c,i)=>{if(!polled(s[i]))return;
+    const k=key(s[i],c,tf),rows=mem.get(k);if(!rows)return;
+    for(const r of await (s[i]==='h'?fetchHL(c,tf,null,tf==='1w'?2:3):fetchBin(c,tf,null,3))){const L=rows.at(-1);
       if(L&&L.t===r.t)rows[rows.length-1]=r;else if(!L||r.t>L.t)rows.push(r)}}));
     if(my===req)tick()}catch(_){}
   if(my===req)timer=setTimeout(()=>pollHL(my),10000);
 }
 function live(my){
   closeWs();
-  const s=cur.src,coins=pair.filter((c,i)=>s[i]==='b');
-  if(s.includes('h'))timer=setTimeout(()=>pollHL(my),10000);
+  const s=cur.src,coins=pair.filter((c,i)=>s[i]==='b'&&!polled('b'));
+  if(s.some(polled))timer=setTimeout(()=>pollHL(my),10000);
   if(!coins.length){setLive(true,'На живо');return}
   try{ws=new WebSocket('wss://stream.binance.com:9443/stream?streams='+coins.map(c=>c.toLowerCase()+'usdt@kline_'+tf).join('/'))}
   catch(_){setLive(false,'');timer=setTimeout(()=>load(false),30000);return}
@@ -807,6 +824,79 @@ $('mode').onclick=e=>{const b=e.target.closest('button');if(!b)return;
   else if(b.dataset.s){maOn[b.dataset.s]=!maOn[b.dataset.s];S.set('cp-ma',maOn)}else{mode=b.dataset.m;S.set('cp-mode',mode)}
   showMode();if(cur)legend(cur.rows.at(-1))};
 addEventListener('hashchange',()=>{const p=parse(location.hash.slice(1));if(p&&(!pair||id(p)!==id(pair)))open(p,true)});
+/* ---------- trend lines ----------
+   "Тренд линия", then click (tap) two points on the chart. Lines are kept per pair, in time and price, so they
+   show on every timeframe. Click a line to select it; "Изтрий линия" or the Delete key removes it, Esc cancels. */
+const TLC='#2962ff',TLSEL='#2962ff';
+let tls=S.get('cp-tl',{}),tlDraw=false,tlA=null,tlSel=-1,tlPair='';
+const tlS=[],tlOpt={lineWidth:2,color:TLC,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:()=>null};
+const tlTmp=chart.addLineSeries({...tlOpt,lineStyle:2});
+const tlList=()=>pair?(tls[id(pair)]||[]):[];
+function barAt(t){const r=cur.rows;let lo=0,hi=r.length-1;if(t<r[0].time)return null;
+  while(lo<hi){const m=(lo+hi+1)>>1;if(r[m].time<=t)lo=m;else hi=m-1}return r[lo].time}
+// The two candles a line runs between on this timeframe, with its price there.
+function tlPts([t1,p1,t2,p2]){
+  if(!cur||!cur.rows.length)return null;
+  const v=t=>p1+(p2-p1)*(t-t1)/(t2-t1),a=barAt(Math.max(t1,cur.rows[0].time)),b=barAt(t2);
+  if(a==null||b==null||a===b)return null;
+  return [{time:a,value:v(a)},{time:b,value:v(b)}];
+}
+function drawTl(){
+  if(pair&&id(pair)!==tlPair){tlPair=id(pair);tlSel=-1;tlA=null;tlTmp.setData([])}
+  const L=tlList();
+  L.forEach((l,i)=>{if(!tlS[i])tlS[i]=chart.addLineSeries(tlOpt);
+    tlS[i].applyOptions({color:i===tlSel?TLSEL:TLC,lineWidth:i===tlSel?4:2});tlS[i].setData(tlPts(l)||[])});
+  for(let i=L.length;i<tlS.length;i++)tlS[i].setData([]);
+  $('tldel').hidden=tlSel<0;$('tl').setAttribute('aria-pressed',tlDraw);
+  chEl.style.cursor=tlDraw?'crosshair':'';
+}
+function tlSave(L){tls[id(pair)]=L;if(!L.length)delete tls[id(pair)];S.set('cp-tl',tls)}
+function tlStop(){tlDraw=false;tlA=null;tlTmp.setData([]);drawTl()}
+function tlPoint(p){
+  if(!cur||p.time==null||!p.point)return null;
+  const price=(mode==='c'?candle:area).coordinateToPrice(p.point.y);
+  return price==null?null:{t:p.time,p:price};
+}
+function onTlClick(p){
+  if(!cur)return;
+  if(tlDraw){const q=tlPoint(p);if(!q)return;
+    if(!tlA){tlA=q;tlTmp.setData([{time:q.t,value:q.p}]);return}
+    if(q.t===tlA.t)return;
+    const [a,b]=q.t>tlA.t?[tlA,q]:[q,tlA],L=[...tlList(),[a.t,a.p,b.t,b.p]];
+    tlSave(L);tlSel=-1;tlStop();return}
+  // Select the line nearest the click, within 10 pixels.
+  if(!p.point){tlSel=-1;drawTl();return}
+  const ts=chart.timeScale();let best=-1,bd=10;
+  tlList().forEach((l,i)=>{const d=tlPts(l);if(!d||!tlS[i])return;
+    const x1=ts.timeToCoordinate(d[0].time),x2=ts.timeToCoordinate(d[1].time),y1=tlS[i].priceToCoordinate(d[0].value),y2=tlS[i].priceToCoordinate(d[1].value);
+    if([x1,x2,y1,y2].some(v=>v==null))return;
+    const dx=x2-x1,dy=y2-y1,k=Math.max(0,Math.min(1,((p.point.x-x1)*dx+(p.point.y-y1)*dy)/(dx*dx+dy*dy||1)));
+    const dist=Math.hypot(p.point.x-(x1+k*dx),p.point.y-(y1+k*dy));if(dist<bd){bd=dist;best=i}});
+  if(best!==tlSel){tlSel=best;drawTl()}
+}
+// The chart's own click event skips a second click that comes quickly, so taps are read here: a press and
+// release that hardly moved is a click; anything longer is a drag that moves the chart.
+let tlDown=null;
+chEl.addEventListener('pointerdown',e=>{tlDown={x:e.clientX,y:e.clientY,t:Date.now(),id:e.pointerId}},true);
+chEl.addEventListener('pointerup',e=>{
+  const d=tlDown;tlDown=null;
+  if(!d||d.id!==e.pointerId||Math.hypot(e.clientX-d.x,e.clientY-d.y)>6||Date.now()-d.t>600||!cur)return;
+  const r=chEl.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,ts=chart.timeScale();
+  if(x<0||x>ts.width()||y<0||y>paneH())return;
+  const lg=ts.coordinateToLogical(x);if(lg==null)return;
+  const i=Math.max(0,Math.min(cur.rows.length-1,Math.round(lg)));
+  onTlClick({time:cur.rows[i].time,point:{x,y}});
+},true);
+// Changing data moves the crosshair again, so the preview is set at most once per candle and never from inside itself.
+let tlBusy=false,tlLast=null;
+chart.subscribeCrosshairMove(p=>{if(!tlDraw||!tlA||tlBusy)return;const q=tlPoint(p);if(!q||q.t===tlA.t)return;
+  if(tlLast&&tlLast.t===q.t&&Math.abs(tlLast.p-q.p)<1e-12)return;tlLast=q;tlBusy=true;
+  try{tlTmp.setData(q.t>tlA.t?[{time:tlA.t,value:tlA.p},{time:q.t,value:q.p}]:[{time:q.t,value:q.p},{time:tlA.t,value:tlA.p}])}finally{tlBusy=false}});
+$('tl').onclick=()=>{if(tlDraw)tlStop();else{tlDraw=true;tlSel=-1;drawTl()}};
+function tlDel(){if(tlSel<0)return;const L=tlList().slice();L.splice(tlSel,1);tlSave(L);tlSel=-1;drawTl()}
+$('tldel').onclick=tlDel;
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;
+  if(e.key==='Escape'&&tlDraw)tlStop();else if((e.key==='Delete'||e.key==='Backspace')&&tlSel>=0){e.preventDefault();tlDel()}});
 // Arrow keys step through saved pairs when not typing.
 addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||!favs.length||!['ArrowLeft','ArrowRight'].includes(e.key)||e.altKey||e.ctrlKey||e.metaKey)return;
   e.preventDefault();const i=favs.findIndex(f=>pair&&id(f)===id(pair)),n=favs.length;open(favs[((i<0?0:i)+(e.key==='ArrowRight'?1:-1)+n)%n])});
