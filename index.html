@@ -154,7 +154,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
   </form>
   <div class="stats" id="stats"></div>
   <footer id="src">&nbsp;</footer>
-  <p class="ver">Версия 29</p>
+  <p class="ver">Версия 30</p>
 </div>
 <script>/*!
  * @license
@@ -518,7 +518,7 @@ chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(r&&r.from<30)loadOld
 chart.applyOptions({kineticScroll:{touch:false,mouse:false}});
 // Only a wall far out: the newest candle can't be pushed past the middle of the screen.
 chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{
-  if(!r||!cur)return;const w=r.to-r.from,max=cur.rows.length-1+w/2;
+  if(!r||!cur)return;const w=r.to-r.from,max=cur.rows.length-1+(futN||0)+w/2;
   if(r.to>max+.5)chart.timeScale().setVisibleLogicalRange({from:max-w,to:max});
 });
 
@@ -575,7 +575,7 @@ const endDrag=()=>{drag=null};addEventListener('pointerup',endDrag);addEventList
 chEl.addEventListener('dblclick',e=>{if(onAxis(e))setAuto(true)});
 
 /* ---------- drawing ---------- */
-function clearChart(){rsiS.setData([]);for(const x of tlS)x.setData([]);tlTmp.setData([]);stS.setData([]);ribS.forEach(x=>x.setData([]));candle.setMarkers([]);area.setMarkers([]);tdR.setData([]);tdSu.setData([]);for(const n of MA)maS[n].setData([]);candle.setData([]);area.setData([]);vol.setData([]);cur=null;legend(null);
+function clearChart(){rsiS.setData([]);futS.setData([]);futKey='';futN=0;for(const x of tlS)x.setData([]);tlTmp.setData([]);stS.setData([]);ribS.forEach(x=>x.setData([]));candle.setMarkers([]);area.setMarkers([]);tdR.setData([]);tdSu.setData([]);for(const n of MA)maS[n].setData([]);candle.setData([]);area.setData([]);vol.setData([]);cur=null;legend(null);
   $('last').textContent='—';$('chg').innerHTML='&nbsp;';$('stats').innerHTML=''}
 function draw(rows,src,fit){
   if(!rows.length)throw new Error('Няма общи данни за двете монети в този период');
@@ -835,15 +835,31 @@ const tlList=()=>pair?(tls[id(pair)]||[]):[];
 function barAt(t){const r=cur.rows;let lo=0,hi=r.length-1;if(t<r[0].time)return null;
   while(lo<hi){const m=(lo+hi+1)>>1;if(r[m].time<=t)lo=m;else hi=m-1}return r[lo].time}
 // The two candles a line runs between on this timeframe, with its price there.
+/* After the newest candle the chart has empty places, one per future candle, so a line can go on to the right.
+   futN of them are added (as empty points of an invisible series) as far as the lines need. */
+const futS=chart.addLineSeries({...tlOpt,color:'rgba(0,0,0,0)'});var futN=0,futKey='';
+function ensureFut(n){const k=tf+n+'|'+cur.rows.at(-1).time;
+  if(k!==futKey){futKey=k;futN=n;futS.setData(Array.from({length:n},(_,j)=>({time:futTime(j+1)})))}}
+function futTime(k){const L=cur.rows.at(-1).time;
+  if(tf==='1M'){const d=new Date(L*1000);return Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+k,1)/1000}
+  return L+k*TF.find(x=>x[0]===tf)[2]}
+// The time of a place on the chart: a candle, or a future place after the newest candle.
+function idxTime(i){const n=cur.rows.length-1;return i<=n?cur.rows[Math.max(0,i)].time:futTime(i-n)}
+// The future place at or before t (0 = the newest candle).
+function futK(t){let k=0;const L=cur.rows.at(-1).time;if(t<=L)return 0;
+  if(tf!=='1M')return Math.min(1000,Math.floor((t-L)/TF.find(x=>x[0]===tf)[2]));
+  while(k<1000&&futTime(k+1)<=t)k++;return k}
+const snapT=t=>t<=cur.rows.at(-1).time?barAt(t):futTime(futK(t));
 function tlPts([t1,p1,t2,p2]){
   if(!cur||!cur.rows.length)return null;
-  const v=t=>p1+(p2-p1)*(t-t1)/(t2-t1),a=barAt(Math.max(t1,cur.rows[0].time)),b=barAt(t2);
+  const v=t=>p1+(p2-p1)*(t-t1)/(t2-t1),a=snapT(Math.max(t1,cur.rows[0].time)),b=snapT(t2);
   if(a==null||b==null||a===b)return null;
   return [{time:a,value:v(a)},{time:b,value:v(b)}];
 }
 function drawTl(){
   if(pair&&id(pair)!==tlPair){tlPair=id(pair);tlSel=-1;tlA=null;tlTmp.setData([])}
   const L=tlList();
+  if(cur&&cur.rows.length)ensureFut(Math.max(0,...L.map(l=>futK(l[2]))));
   L.forEach((l,i)=>{if(!tlS[i])tlS[i]=chart.addLineSeries(tlOpt);
     const d=tlPts(l)||[];tlS[i].applyOptions({color:i===tlSel?TLSEL:TLC,lineWidth:i===tlSel?2:1});tlS[i].setData(d);
     tlS[i].setMarkers(i===tlSel&&d.length?d.map(x=>({time:x.time,position:'inBar',shape:'circle',color:TLSEL,size:.6})):[])});
@@ -854,9 +870,12 @@ function drawTl(){
 function tlSave(L){tls[id(pair)]=L;if(!L.length)delete tls[id(pair)];S.set('cp-tl',tls)}
 function tlStop(){tlDraw=false;tlA=null;tlTmp.setData([]);drawTl()}
 function tlPoint(p){
-  if(!cur||p.time==null||!p.point)return null;
+  if(!cur||!p.point)return null;
+  const i=p.logical==null?null:Math.round(p.logical),n=cur.rows.length-1;
+  const t=p.time!=null?p.time:i!=null&&i>n?idxTime(Math.min(i,n+1000)):null;if(t==null)return null;
+  if(i!=null&&i>n&&i-n>futN)ensureFut(Math.min(1000,i-n));
   const price=(mode==='c'?candle:area).coordinateToPrice(p.point.y);
-  return price==null?null:{t:p.time,p:price};
+  return price==null?null:{t,p:price};
 }
 function onTlClick(p){
   if(!cur)return;
@@ -889,7 +908,7 @@ function tlAt(x,y){
   const ts=chart.timeScale(),lg=ts.coordinateToLogical(x);if(lg==null||!tlS[0])return null;
   const n=cur.rows.length-1,i=Math.round(lg),price=tlS[0].coordinateToPrice(y);
   // Past the newest candle the time goes on by whole candles, so a line can reach into the future.
-  const t=i<=n?cur.rows[Math.max(0,i)].time:cur.rows[n].time+(i-n)*tlStep();
+  const t=idxTime(Math.min(i,n+1000));
   return price==null?null:{i,t,p:price};
 }
 chEl.addEventListener('pointerdown',e=>{
@@ -931,8 +950,7 @@ chEl.addEventListener('pointerup',e=>{
   const r=chEl.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,ts=chart.timeScale();
   if(x<0||x>ts.width()||y<0||y>paneH())return;
   const lg=ts.coordinateToLogical(x);if(lg==null)return;
-  const i=Math.max(0,Math.min(cur.rows.length-1,Math.round(lg)));
-  onTlClick({time:cur.rows[i].time,point:{x,y}});
+  onTlClick({time:idxTime(Math.max(0,Math.min(cur.rows.length-1+1000,Math.round(lg)))),point:{x,y}});
 },true);
 // Changing data moves the crosshair again, so the preview is set at most once per candle and never from inside itself.
 let tlBusy=false,tlLast=null;
