@@ -1,6 +1,6 @@
 // Keeps the app shell available offline. Market data is never cached here:
 // the page keeps its own candle cache and always asks the exchanges for fresh prices.
-const CACHE = 'crypto-pairs-v27';
+const CACHE = 'crypto-pairs-v28';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

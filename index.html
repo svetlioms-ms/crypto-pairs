@@ -154,7 +154,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
   </form>
   <div class="stats" id="stats"></div>
   <footer id="src">&nbsp;</footer>
-  <p class="ver">Версия 27</p>
+  <p class="ver">Версия 28</p>
 </div>
 <script>/*!
  * @license
@@ -829,7 +829,7 @@ addEventListener('hashchange',()=>{const p=parse(location.hash.slice(1));if(p&&(
    show on every timeframe. Click a line to select it; "Изтрий линия" or the Delete key removes it, Esc cancels. */
 const TLC='#2962ff',TLSEL='#2962ff';
 let tls=S.get('cp-tl',{}),tlDraw=false,tlA=null,tlSel=-1,tlPair='';
-const tlS=[],tlOpt={lineWidth:2,color:TLC,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:()=>null};
+const tlS=[],tlOpt={lineWidth:1,color:TLC,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:()=>null};
 const tlTmp=chart.addLineSeries({...tlOpt,lineStyle:2});
 const tlList=()=>pair?(tls[id(pair)]||[]):[];
 function barAt(t){const r=cur.rows;let lo=0,hi=r.length-1;if(t<r[0].time)return null;
@@ -845,7 +845,7 @@ function drawTl(){
   if(pair&&id(pair)!==tlPair){tlPair=id(pair);tlSel=-1;tlA=null;tlTmp.setData([])}
   const L=tlList();
   L.forEach((l,i)=>{if(!tlS[i])tlS[i]=chart.addLineSeries(tlOpt);
-    tlS[i].applyOptions({color:i===tlSel?TLSEL:TLC,lineWidth:i===tlSel?4:2});tlS[i].setData(tlPts(l)||[])});
+    tlS[i].applyOptions({color:i===tlSel?TLSEL:TLC,lineWidth:i===tlSel?3:1});tlS[i].setData(tlPts(l)||[])});
   for(let i=L.length;i<tlS.length;i++)tlS[i].setData([]);
   $('tldel').hidden=tlSel<0;$('tl').setAttribute('aria-pressed',tlDraw);
   chEl.style.cursor=tlDraw?'crosshair':'';
