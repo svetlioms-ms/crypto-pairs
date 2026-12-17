@@ -154,7 +154,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
   </form>
   <div class="stats" id="stats"></div>
   <footer id="src">&nbsp;</footer>
-  <p class="ver">Версия 30</p>
+  <p class="ver">Версия 31</p>
 </div>
 <script>/*!
  * @license
@@ -646,7 +646,7 @@ let tq=0,holding=false,pending=false,mkKey='';
 $('chart').addEventListener('pointerdown',()=>{holding=true},true);
 $('chart').addEventListener('touchstart',()=>{holding=true},{capture:true,passive:true});
 const release=()=>{if(!holding)return;holding=false;if(pending){pending=false;tick()}};
-for(const ev of ['mouseup','touchend','touchcancel'])addEventListener(ev,release,true);
+for(const ev of ['mouseup','pointerup','pointercancel','touchend','touchcancel'])addEventListener(ev,release,true);
 function tdLight(){
   if(!tdOn&&!tdstOn)return;
   const t=tdMarks(cur.rows);
@@ -900,7 +900,8 @@ function tlHit(x,y,touch){
     const dist=Math.hypot(x-(x1+k*dx),y-(y1+k*dy));if(dist<bd){bd=dist;best={i,part:'line'}}});
   return best;
 }
-/* Moving a line: press on it and drag. Its ends move just that end; anywhere else moves the whole line.
+/* Moving a line: click it to select it, then press on it and drag. Its ends move just that end; anywhere else
+   moves the whole line.
    While a line is held the chart itself does not scroll. */
 let tlMove=null;
 const tlStep=()=>TF.find(x=>x[0]===tf)[2];
@@ -915,10 +916,12 @@ chEl.addEventListener('pointerdown',e=>{
   if(tlDraw||!cur||(e.pointerType==='mouse'&&e.button!==0))return;
   const r=chEl.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
   if(x>chart.timeScale().width()||y>paneH())return;
-  const h=tlHit(x,y,e.pointerType!=='mouse');if(!h)return;
+  // Only the selected line can be dragged; pressing on any other line moves the chart as usual.
+  const h=tlHit(x,y,e.pointerType!=='mouse');if(!h||h.i!==tlSel)return;
   const a=tlAt(x,y);if(!a)return;
   drag=null;tlMove={id:e.pointerId,i:h.i,part:h.part,a,orig:tlList()[h.i].slice(),moved:false,
-    opts:{handleScroll:chart.options().handleScroll,handleScale:chart.options().handleScale}};
+    // A copy: the chart hands out its live settings, which turning scrolling off would change too.
+    opts:JSON.parse(JSON.stringify({handleScroll:chart.options().handleScroll,handleScale:chart.options().handleScale}))};
   chart.applyOptions({handleScroll:false,handleScale:false});
   if(tlSel!==h.i){tlSel=h.i;drawTl()}
   e.preventDefault();
@@ -939,7 +942,7 @@ addEventListener('pointerup',tlEnd,true);addEventListener('pointercancel',tlEnd,
 // The mouse pointer shows when it is over a line that can be moved.
 chEl.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse'||tlDraw||tlMove||!cur||!tlList().length)return;
   const r=chEl.getBoundingClientRect(),h=tlHit(e.clientX-r.left,e.clientY-r.top,false);
-  chEl.style.cursor=h?(h.part==='line'?'move':'grab'):''});
+  chEl.style.cursor=h?(h.i!==tlSel?'pointer':h.part==='line'?'move':'grab'):''});
 // The chart's own click event skips a second click that comes quickly, so taps are read here: a press and
 // release that hardly moved is a click; anything longer is a drag that moves the chart.
 let tlDown=null;
