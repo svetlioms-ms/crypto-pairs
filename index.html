@@ -154,7 +154,7 @@ footer{color:var(--mut);font-size:13px;padding-bottom:12px}
   </form>
   <div class="stats" id="stats"></div>
   <footer id="src">&nbsp;</footer>
-  <p class="ver">Версия 31</p>
+  <p class="ver">Версия 32</p>
 </div>
 <script>/*!
  * @license
@@ -459,7 +459,9 @@ const srcFor=c=>STABLE.has(c)?null:isHL(c)?'h':srcOf[c]==='c'?'c':'b';
 // Coinbase has no 4 h or weekly candles, so a Coinbase coin takes its Binance partner to Coinbase too.
 function pairSrcs(p){const s=p.map(srcFor);return s.includes('c')?s.map(x=>x==='b'?'c':x):s}
 async function fetchPair(p,t){
-  const run=s=>Promise.allSettled(p.map((c,i)=>getCoin(s[i],c,t)));
+  // Longer candles also need the days, for their true highs and lows (see pairRows).
+  const days=s=>t in BUCKET?Promise.allSettled(p.map((c,i)=>getCoin(s[i],c,'1d'))):null;
+  const run=async s=>{const d=days(s),r=await Promise.allSettled(p.map((c,i)=>getCoin(s[i],c,t)));await d;return r};
   let s=pairSrcs(p),rs=await run(s);
   const ok=()=>rs.every(r=>r.status==='fulfilled'),errs=()=>rs.filter(r=>r.status==='rejected').map(r=>r.reason.message).join('. ');
   if(ok())return {src:s,a:rs[0].value,b:rs[1].value};
@@ -470,6 +472,21 @@ async function fetchPair(p,t){
   const err=errs();s=pairSrcs(p);rs=await run(s);
   if(ok())return {src:s,a:rs[0].value,b:rs[1].value};
   throw new Error(err+'. '+errs());
+}
+/* The highest and lowest ratio of a 3-day, weekly or monthly candle, taken from its daily ratio candles.
+   Dividing the two coins' own highs (the coins can peak on different days) would miss the ratio's real top,
+   so these candles would not reach as high or as low as the daily ones. */
+function pairRows(src,B,Q,t,a,b){
+  const rows=combine(a,b);if(!(t in BUCKET)||!rows.length||(t==='1w'&&src.includes('c')))return rows;
+  const da=getCached(src[0],B,'1d'),db=getCached(src[1],Q,'1d');if(da===undefined||db===undefined)return rows;
+  const d=combine(da,db);if(!d.length)return rows;
+  const f=BUCKET[t],m=new Map();
+  for(const r of d){const k=f(r.time),e=m.get(k);if(e){e.h=Math.max(e.h,r.high);e.l=Math.min(e.l,r.low)}else m.set(k,{h:r.high,l:r.low})}
+  // The first candle with daily data counts only if the days reach back to its start.
+  const d0=d[0].time,all=rows[0].time>=f(d0);
+  for(const r of rows){const e=m.get(r.time);if(!e||(!all&&d0>r.time))continue;
+    r.high=Math.max(r.open,r.close,e.h);r.low=Math.min(r.open,r.close,e.l)}
+  return rows;
 }
 const ONE={o:1,h:1,l:1,c:1,v:0};
 function combine(a,b){
@@ -502,7 +519,7 @@ async function loadOlder(){
   try{
     await Promise.all(idx.map(i=>olderCoin(src[i],pair[i],t)));
     if(my!==req||t!==tf||!cur)return;
-    const rows=combine(getCached(src[0],B,t),getCached(src[1],Q,t));
+    const rows=pairRows(src,B,Q,t,getCached(src[0],B,t),getCached(src[1],Q,t));
     if(rows.length>cur.rows.length){
       const vr=chart.timeScale().getVisibleRange();
       draw(rows,src,false);if(vr)chart.timeScale().setVisibleRange(vr);
@@ -665,7 +682,7 @@ function tick(){
     if(holding){pending=true;return}
     let newBar=false;
     const [B,Q]=pair,a=getCached(cur.src[0],B,tf),b=getCached(cur.src[1],Q,tf);
-    const last=combine(a&&a.slice(-2),b&&b.slice(-2));if(!last.length)return;
+    const last=pairRows(cur.src,B,Q,tf,a&&a.slice(-2),b&&b.slice(-2));if(!last.length)return;
     for(const r of last){
       if(r.time<cur.rows.at(-1).time)continue;
       candle.update({time:r.time,open:r.open,high:r.high,low:r.low,close:r.close});
@@ -719,12 +736,12 @@ async function load(fit){
   if(B===Q||(STABLE.has(B)&&STABLE.has(Q))){clearChart();$('msg').textContent='Избери две различни монети (поне едната да не е стейбълкойн).';$('src').innerHTML='&nbsp;';return}
   const g=pairSrcs(pair),ca=getCached(g[0],B,tf),cb=getCached(g[1],Q,tf);
   let shown=false;
-  if(ca!==undefined&&cb!==undefined){try{draw(combine(ca,cb),g,fit);srcText(g,true);shown=true}catch(_){}}
+  if(ca!==undefined&&cb!==undefined){try{draw(pairRows(g,B,Q,tf,ca,cb),g,fit);srcText(g,true);shown=true}catch(_){}}
   if(!shown){clearChart();$('msg').textContent='Зареждане…'}
   setLive(false,'Обновявам…');
   try{
     const r=await fetchPair(pair,tf);if(my!==req)return;
-    draw(combine(r.a,r.b),r.src,fit&&!shown);srcText(r.src,false);
+    draw(pairRows(r.src,B,Q,tf,r.a,r.b),r.src,fit&&!shown);srcText(r.src,false);
     if(!r.src.includes('c'))live(my);else{setLive(false,'Обновява се на 30 сек');timer=setTimeout(()=>load(false),30000)}
     prefetch(my);
   }catch(e){
